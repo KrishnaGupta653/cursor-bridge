@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { claimAttempt, claimOnce, cursorBinary, relaunchEnv, scheduleRelaunchWithCdp } from "./relaunch";
+import { spawn, spawnSync } from "child_process";
+import { RELAUNCH_SCRIPT, claimAttempt, claimOnce, cursorBinary, relaunchEnv, scheduleRelaunchWithCdp } from "./relaunch";
 
 test("the relaunched Cursor does not inherit the extension host's Node mode", () => {
   const env = relaunchEnv({
@@ -66,4 +67,23 @@ test("claimAttempt allows a retry, then stops until the window passes", () => {
 test("scheduleRelaunchWithCdp rejects ports outside the unprivileged range", () => {
   assert.throws(() => scheduleRelaunchWithCdp("/nonexistent/Cursor", 80));
   assert.throws(() => scheduleRelaunchWithCdp("/nonexistent/Cursor", 9222.5));
+});
+
+test("the relaunch waits while Cursor's executable is still running, then starts it with the flags", { skip: process.platform !== "darwin" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relaunch-wait-"));
+  const bin = path.join(dir, "Cursor");
+  const log = path.join(dir, "cursor.log");
+  fs.copyFileSync("/bin/sleep", bin);
+  fs.chmodSync(bin, 0o755);
+  const running = spawn(bin, ["2"], { stdio: "ignore" });
+  try {
+    await new Promise((r) => setTimeout(r, 200));
+    const started = Date.now();
+    spawnSync("/bin/sh", ["-c", RELAUNCH_SCRIPT, "relaunch-test", bin, "9333", log]);
+    assert.ok(Date.now() - started >= 1500, "it waited for the running copy to exit");
+    assert.ok(fs.existsSync(log), "then it launched, logging to the relaunch log");
+  } finally {
+    running.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

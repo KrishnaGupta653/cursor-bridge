@@ -13,9 +13,14 @@ import * as path from "path";
 /** Quits are interactive (unsaved files), so the helper gives up after this long. */
 const WAIT_FOR_QUIT_S = 90;
 
-const RELAUNCH_SCRIPT = [
-  'bin="$1"; port="$2"; log="$3"; name="$(basename "$bin")"; i=0',
-  `while pgrep -x "$name" >/dev/null 2>&1; do i=$((i+1)); [ "$i" -gt ${WAIT_FOR_QUIT_S * 2} ] && exit 0; sleep 0.5; done`,
+/**
+ * Waits for Cursor to quit, then starts it with session control. Starting it earlier only hands the
+ * flags to the running instance, which ignores them. macOS 27's pgrep doesn't list Cursor's main
+ * process, so this matches the executable's full path in ps.
+ */
+export const RELAUNCH_SCRIPT = [
+  'bin="$1"; port="$2"; log="$3"; i=0',
+  `while ps -axo comm= | grep -Fxq -- "$bin"; do i=$((i+1)); [ "$i" -gt ${WAIT_FOR_QUIT_S * 2} ] && exit 0; sleep 0.5; done`,
   "sleep 1",
   "unset ELECTRON_RUN_AS_NODE",
   'exec "$bin" --remote-debugging-address=127.0.0.1 --remote-debugging-port="$port" >"$log" 2>&1',
