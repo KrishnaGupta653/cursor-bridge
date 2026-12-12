@@ -22,8 +22,13 @@ section() { printf '\n%s\n' "$*"; }
 
 LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
 
+CURSOR_ID="com.todesktop.230313mzl4w4u92"  # Cursor's app ID: finds it even if the app was renamed
+CURSOR_APP="${CURSOR_APP:-$(mdfind "kMDItemCFBundleIdentifier == '$CURSOR_ID'" 2>/dev/null | head -1)}"
+CURSOR_APP="${CURSOR_APP:-/Applications/Cursor.app}"
+CURSOR_BIN="${CURSOR_BIN:-$CURSOR_APP/Contents/MacOS/$(defaults read "$CURSOR_APP/Contents/Info" CFBundleExecutable 2>/dev/null || echo Cursor)}"
+
 section "Cursor"
-if ps -axo comm= | grep '/Cursor.app/Contents/MacOS/Cursor$' >/dev/null; then pass "Cursor is running"; else fail "Cursor is not running (run ./scripts/start-cursor-remote-stack.sh)"; fi
+if ps -axo comm= | grep -Fx -- "$CURSOR_BIN" >/dev/null; then pass "Cursor is running"; else fail "Cursor is not running (run ./scripts/start-cursor-remote-stack.sh)"; fi
 EXT="$(ls -d "$HOME"/.cursor/extensions/krishnagupta653.cursor-remote-extension-* 2>/dev/null | tail -1)"
 if [[ -n "$EXT" ]]; then
   pass "Extension installed: $(basename "$EXT") (built $(stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$EXT/out/extension.js" 2>/dev/null || echo '?'))"

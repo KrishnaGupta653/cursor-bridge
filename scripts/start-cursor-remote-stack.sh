@@ -19,7 +19,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MOBILE="$ROOT/mobile-app"
 WEB_DIR="$MOBILE/build/web"
-CURSOR_BIN="${CURSOR_BIN:-/Applications/Cursor.app/Contents/MacOS/Cursor}"
+CURSOR_ID="com.todesktop.230313mzl4w4u92"  # Cursor's app ID: finds it even if the app was renamed
+CURSOR_APP="${CURSOR_APP:-$(mdfind "kMDItemCFBundleIdentifier == '$CURSOR_ID'" 2>/dev/null | head -1)}"
+CURSOR_APP="${CURSOR_APP:-/Applications/Cursor.app}"
+CURSOR_BIN="${CURSOR_BIN:-$CURSOR_APP/Contents/MacOS/$(defaults read "$CURSOR_APP/Contents/Info" CFBundleExecutable 2>/dev/null || echo Cursor)}"
 WEB_PORT="${WEB_PORT:-8080}"
 CDP_PORT="${CDP_PORT:-9222}"
 WS_PORT_DEFAULT=8766
@@ -110,10 +113,10 @@ LAN_IP="${LAN_IP:-127.0.0.1}"
 
 if [[ "$NO_QUIT" -eq 0 ]]; then
   log "Quitting Cursor..."
-  osascript -e 'quit app "Cursor"' >/dev/null 2>&1 || true
+  osascript -e "quit app id \"$CURSOR_ID\"" >/dev/null 2>&1 || true
   # wait until old process is gone (max ~15s)
   for _ in $(seq 1 30); do
-    if ! ps -axo comm= | grep '/Cursor.app/Contents/MacOS/Cursor$' >/dev/null; then
+    if ! ps -axo comm= | grep -Fx -- "$CURSOR_BIN" >/dev/null; then
       break
     fi
     sleep 0.5

@@ -26,12 +26,23 @@ export const RELAUNCH_SCRIPT = [
   'exec "$bin" --remote-debugging-address=127.0.0.1 --remote-debugging-port="$port" >"$log" 2>&1',
 ].join("\n");
 
-/** The main executable of the app bundle hosting this extension, or null off macOS. */
+/**
+ * The main executable of the app bundle hosting this extension, or null off macOS. Its name comes
+ * from Info.plist: a renamed bundle (e.g. "Grok Build.app") still runs Contents/MacOS/Cursor.
+ */
 export function cursorBinary(appRoot: string, platform: NodeJS.Platform = process.platform): string | null {
   if (platform !== "darwin") return null;
   const bundle = path.resolve(appRoot, "..", "..", "..");
   if (!bundle.endsWith(".app")) return null;
-  const bin = path.join(bundle, "Contents", "MacOS", path.basename(bundle, ".app"));
+  let name = path.basename(bundle, ".app");
+  try {
+    const plist = fs.readFileSync(path.join(bundle, "Contents", "Info.plist"), "utf8");
+    const match = /<key>CFBundleExecutable<\/key>\s*<string>([^<\/]+)<\/string>/.exec(plist);
+    if (match) name = match[1].trim();
+  } catch {
+    // No readable Info.plist: fall back to the bundle's own name.
+  }
+  const bin = path.join(bundle, "Contents", "MacOS", name);
   return fs.existsSync(bin) ? bin : null;
 }
 

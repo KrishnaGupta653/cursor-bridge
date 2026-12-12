@@ -35,6 +35,26 @@ test("cursorBinary resolves the bundle executable from appRoot on macOS only", (
   }
 });
 
+test("cursorBinary follows Info.plist when the bundle was renamed", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "relaunch-"));
+  const contents = path.join(root, "Grok Build.app", "Contents");
+  const appRoot = path.join(contents, "Resources", "app");
+  const bin = path.join(contents, "MacOS", "Cursor");
+  fs.mkdirSync(appRoot, { recursive: true });
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, "");
+  try {
+    assert.equal(cursorBinary(appRoot, "darwin"), null, "no Info.plist: looks for 'Grok Build'");
+    fs.writeFileSync(
+      path.join(contents, "Info.plist"),
+      "<plist><dict>\n\t<key>CFBundleExecutable</key>\n\t<string>Cursor</string>\n</dict></plist>"
+    );
+    assert.equal(cursorBinary(appRoot, "darwin"), bin);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("claimOnce lets only the first window prompt within the window", () => {
   const name = `test-${process.pid}-${Date.now()}`;
   const marker = path.join(os.tmpdir(), `cursor-remote-${name}`);
@@ -70,11 +90,12 @@ test("scheduleRelaunchWithCdp rejects ports outside the unprivileged range", () 
 });
 
 test("the relaunch waits while Cursor's executable is still running, then starts it with the flags", { skip: process.platform !== "darwin" }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relaunch-wait-"));
+  // ps lists the resolved path (/private/var/…), and macOS kills a copied system binary at once,
+  // so the stand-in for Cursor is a symlink to sleep inside a resolved temp folder.
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "relaunch-wait-")));
   const bin = path.join(dir, "Cursor");
   const log = path.join(dir, "cursor.log");
-  fs.copyFileSync("/bin/sleep", bin);
-  fs.chmodSync(bin, 0o755);
+  fs.symlinkSync("/bin/sleep", bin);
   const running = spawn(bin, ["2"], { stdio: "ignore" });
   try {
     await new Promise((r) => setTimeout(r, 200));
