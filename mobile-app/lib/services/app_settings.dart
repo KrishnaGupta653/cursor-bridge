@@ -16,6 +16,8 @@ class AppSettings extends ChangeNotifier {
   static const String _keyConnectionHistory = 'connection_history';
   static const String _keyNotifyChats = 'notify_chats';
   static const String _keySidebarWidth = 'sidebar_width';
+  static const String _keyLastCliChat = 'last_cli_chat';
+  static const String _keyClassicCliView = 'classic_cli_view';
 
   // Maximum number of history entries
   static const int _maxHistoryCount = 5;
@@ -26,6 +28,8 @@ class AppSettings extends ChangeNotifier {
   List<ConnectionHistoryItem> _connectionHistory = [];
   bool _notifyChats = false;
   double? _sidebarWidth;
+  String? _lastCliChatId;
+  bool _classicCliView = false;
 
   // getters
   bool get showHistory => _showHistory;
@@ -36,6 +40,12 @@ class AppSettings extends ChangeNotifier {
 
   /// The Agents sidebar's width on wide screens, once dragged.
   double? get sidebarWidth => _sidebarWidth;
+
+  /// The Cursor CLI chat opened last, reopened on the next connect.
+  String? get lastCliChatId => _lastCliChatId;
+
+  /// The CLI tab's original message-log screen instead of the chat view.
+  bool get classicCliView => _classicCliView;
   List<ConnectionHistoryItem> get connectionHistory =>
       List.unmodifiable(_connectionHistory);
 
@@ -48,6 +58,8 @@ class AppSettings extends ChangeNotifier {
     _defaultAgentMode = prefs.getString(_keyDefaultAgentMode) ?? 'auto';
     _notifyChats = prefs.getBool(_keyNotifyChats) ?? false;
     _sidebarWidth = prefs.getDouble(_keySidebarWidth);
+    _lastCliChatId = prefs.getString(_keyLastCliChat);
+    _classicCliView = prefs.getBool(_keyClassicCliView) ?? false;
 
     final historyJson = prefs.getString(_keyConnectionHistory);
     if (historyJson != null && historyJson.isNotEmpty) {
@@ -79,6 +91,20 @@ class AppSettings extends ChangeNotifier {
     } else {
       await prefs.setDouble(_keySidebarWidth, value);
     }
+  }
+
+  Future<void> setLastCliChatId(String chatId) async {
+    if (chatId == _lastCliChatId) return;
+    _lastCliChatId = chatId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLastCliChat, chatId);
+  }
+
+  Future<void> setClassicCliView(bool value) async {
+    _classicCliView = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyClassicCliView, value);
+    notifyListeners();
   }
 
   Future<void> setDefaultAgentMode(String mode) async {

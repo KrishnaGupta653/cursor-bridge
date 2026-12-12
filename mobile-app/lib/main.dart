@@ -8,6 +8,7 @@ import 'models/connection_models.dart';
 import 'models/chat_models.dart';
 import 'services/app_settings.dart';
 import 'services/chat_store.dart';
+import 'services/command_errors.dart';
 import 'services/connection.dart';
 import 'services/launch_code_stub.dart'
     if (dart.library.js_interop) 'services/launch_code_web.dart';
@@ -102,6 +103,7 @@ class MessageType {
   static const String geminiResponse = 'gemini_response';
   static const String terminalOutput = 'terminal_output';
   static const String system = 'system'; // Sent, Received, Command succeeded, etc.
+  static const String error = 'error'; // failures: always shown, whatever the filters
   static const String log = 'log'; // real-time logs
 }
 
@@ -133,6 +135,8 @@ class MessageItem {
 
   MessageFilter? get filterCategory {
     switch (type) {
+      case MessageType.error:
+        return null;
       case MessageType.chatResponse:
       case MessageType.chatResponseChunk:
       case MessageType.chatResponseComplete:
@@ -162,6 +166,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final TextEditingController _relayController = TextEditingController(text: widget.relayUrl ?? '');
   late final ChatStore _chats =
       ChatStore(send: (command) async => (await _conn.send(command)).failure);
+
+  /// Cursor CLI chats on the computer, shown in the same chat view as the Agents window.
+  late final ChatStore _cliStore = ChatStore(
+    send: (command) async => (await _conn.send(command)).failure,
+    source: 'cli',
+    autoOpen: true,
+    preferredChatId: () => AppSettings().lastCliChatId,
+    onOpen: AppSettings().setLastCliChatId,
+  );
+
+  /// The CLI tab shows the chat view unless the classic screen was chosen in Settings.
+  bool get _cliChatView => _selectedAgentBackend == 'cli' && !AppSettings().classicCliView;
+  ChatStore get _activeStore => _selectedAgentBackend == 'cli' ? _cliStore : _chats;
   String? get _sessionId => _conn.sessionId;
   bool get _isConnected => _conn.connected;
   bool get _isConnecting => _conn.connecting;
@@ -327,6 +344,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _loadChatHistory(sessionId: relay ? _sessionId : null);
     });
     Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted && _selectedAgentBackend == 'cli') _refreshCli();
       if (mounted && _selectedAgentBackend == 'cdp') _refreshAgents();
     });
   }
@@ -468,7 +486,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// One handler for every inbound message (Local, Tunnel and Relay).
   void _handleInbound(Map<String, dynamic> messageData) {
     if (!mounted) return;
-    if (_chats.applyInbound(messageData)) {
+    // CLI chat replies are tagged; command results carry no tag, so each store claims only its own.
+    final handled = messageData['source'] == 'cli'
+        ? _cliStore.applyInbound(messageData)
+        : _chats.applyInbound(messageData) || _cliStore.applyInbound(messageData);
+    if (handled) {
       _syncWaitingWithAgents();
       return;
     }
@@ -538,13 +560,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             _isWaitingForResponse = false;
           }
         } else {
-          _messages.add(MessageItem('❌ Command failed: ${messageData['error'] ?? messageData['error_message']}',
-              type: MessageType.system));
+          final reason = friendlyCommandError(
+              '${messageData['error'] ?? messageData['error_message'] ?? 'Command failed'}');
+          _messages.add(MessageItem('❌ Command failed: $reason',
+              type: MessageType.error));
           _isWaitingForResponse = false;
         }
       } else if (type == 'error') {
-        _messages.add(MessageItem('❌ Error: ${messageData['message']}',
-            type: MessageType.system));
+        _messages.add(MessageItem(
+            '❌ Error: ${friendlyCommandError('${messageData['message']}')}',
+            type: MessageType.error));
         _isWaitingForResponse = false;
       } else if (type == 'user_message') {
         final text = messageData['text'] ?? '';
@@ -734,10 +759,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return MessageItem(logText, type: MessageType.log, logLevel: level);
   }
 
-  void _notifyChat(ChatRow row, ChatAttention why) {
+  void _notifyChat(ChatRow row, ChatAttention why, {bool cli = false}) {
     if (!AppSettings().notifyChats || !attention.pageHidden) return;
     attention.showNotification(why == ChatAttention.waiting ? 'Needs your approval' : 'Finished', row.title,
-        tag: row.id, onTap: () => _chats.selectChat(row.id));
+        tag: row.id, onTap: () {
+      if (mounted) setState(() => _selectedAgentBackend = cli ? 'cli' : 'cdp');
+      (cli ? _cliStore : _chats).selectChat(row.id);
+    });
+  }
+
+  /// Reload the CLI chat list, follow its running chats, and reload the open chat.
+  void _refreshCli() {
+    if (!_isConnected) return;
+    _cliStore.refreshChats();
+    _cliStore.watchChats();
+    _cliStore.resume();
   }
 
   /// Reload the Agents sidebar and resume watching the open chat (after connect / reconnect).
@@ -1016,6 +1052,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _hadConnection = false;
     _chats.reset();
+    _cliStore.reset();
     if (mounted) {
       setState(() {
         _isWaitingForResponse = false;
@@ -1046,6 +1083,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _hadConnection = false;
     _restoringLogin = false;
     _chats.reset();
+    _cliStore.reset();
     setState(() => _isWaitingForResponse = false);
     final warning = await _conn.logOut();
     if (mounted) setState(() => _conn.lastError = warning);
@@ -1142,8 +1180,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final failure = result.failure;
     setState(() {
       if (failure != null) {
-        _messages.add(MessageItem('❌ Send failed: $failure',
-            type: MessageType.system));
+        _messages.add(MessageItem('❌ Send failed: ${friendlyCommandError(failure)}',
+            type: MessageType.error));
         _isWaitingForResponse = false;
       } else {
         _messages.add(MessageItem(
@@ -1490,6 +1528,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     }
 
+    // Failure style: shown whatever the filters, in the error colour
+    if (message.type == MessageType.error) {
+      final scheme = Theme.of(context).colorScheme;
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0),
+        padding: const EdgeInsets.all(10.0),
+        decoration: BoxDecoration(
+          color: scheme.errorContainer.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: scheme.error.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.error_outline, size: 16, color: scheme.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: SelectableText(
+                message.text.replaceFirst('❌ ', ''),
+                style: TextStyle(fontSize: 13, color: scheme.onSurface, height: 1.35),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     // System message style
     if (message.type == MessageType.system) {
       return Container(
@@ -1676,10 +1741,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       })
       ..askPairingCode = (({required bool relay}) =>
           relay ? _showPinDialog() : _showLocalPairDialog())
-      ..isBusy = (() => _chats.running || _chats.awaitingReply || _isWaitingForResponse)
+      ..isBusy = (() =>
+          _chats.running || _chats.awaitingReply || _cliStore.running || _cliStore.awaitingReply || _isWaitingForResponse)
       ..pollWhenHidden = (() => AppSettings().notifyChats && attention.notificationPermission == 'granted')
       ..addListener(_onConnectionChanged);
     _chats.onAttention = _notifyChat;
+    _cliStore.onAttention = (row, why) => _notifyChat(row, why, cli: true);
     final linkRelay = widget.launchRelayUrl;
     if (linkRelay != null && linkRelay != _conn.relayUrl) {
       _connectionType = ConnectionType.relay;
@@ -1821,6 +1888,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive;
     _conn.setVisible(visible);
     _chats.setVisible(visible);
+    _cliStore.setVisible(visible);
     if (state == AppLifecycleState.resumed && mounted) {
       Future.microtask(() {
         if (mounted) setState(() {});
@@ -1914,6 +1982,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _conn.removeListener(_onConnectionChanged);
     _conn.dispose();
     _chats.dispose();
+    _cliStore.dispose();
     _commandController.dispose();
     _sessionIdController.dispose();
     _relayController.dispose();
@@ -2224,6 +2293,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onChanged: (v) {
                   setState(() => _selectedAgentBackend = v);
                   if (v == 'cdp') _refreshAgents();
+                  if (v == 'cli') _refreshCli();
                 },
               ),
             ),
@@ -2256,7 +2326,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         ),
                       ),
               ),
-            if (_selectedAgentBackend == 'cdp')
+            if (_selectedAgentBackend == 'cdp' || _cliChatView)
               IconButton(
                 icon: Icon(_conn.relaySession != null ? Icons.logout_rounded : Icons.link_off_rounded, size: 20),
                 tooltip: _conn.relaySession != null ? 'Log out' : 'Disconnect',
@@ -2319,10 +2389,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       body: SafeArea(
         child: !_showSession
           ? _buildConnectionLanding()
-          : _selectedAgentBackend == 'cdp'
+          : _selectedAgentBackend == 'cdp' || _cliChatView
           ? Listener(
               onPointerDown: (_) => _conn.markActive(),
-              child: AgentsShell(store: _chats),
+              child: AgentsShell(key: ValueKey(_selectedAgentBackend), store: _activeStore),
             )
           : _isCompactView
           ? _buildCompactBody()
@@ -4453,6 +4523,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: CrSectionLabel('Features'),
                 ),
                 _buildShowHistoryTile(),
+                _buildClassicCliTile(),
                 if (attention.notificationsSupported) _buildNotifyTile(),
               ],
             ),
@@ -4515,6 +4586,27 @@ class _SettingsPageState extends State<SettingsPage> {
       subtitle: const Text('Show history section on main screen'),
       value: _settings.showHistory,
       onChanged: (value) => _settings.setShowHistory(value),
+    );
+  }
+
+  Widget _buildClassicCliTile() {
+    return SwitchListTile(
+      secondary: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(
+          Icons.terminal,
+          color: Theme.of(context).colorScheme.onSecondaryContainer,
+          size: 20,
+        ),
+      ),
+      title: const Text('Classic CLI view'),
+      subtitle: const Text('Show the CLI tab as a message log instead of your Cursor CLI chats'),
+      value: _settings.classicCliView,
+      onChanged: (value) => _settings.setClassicCliView(value),
     );
   }
 

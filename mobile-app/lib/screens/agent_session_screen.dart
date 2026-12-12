@@ -225,10 +225,12 @@ class _AgentChatPaneState extends State<AgentChatPane> {
 
   Widget _body(ChatThread? thread) {
     if (store.draft) {
-      return const _Placeholder(
+      return _Placeholder(
         icon: Icons.add_comment_outlined,
         title: 'New chat',
-        body: 'Type a prompt below. Cursor starts a new chat in its Agents window.',
+        body: store.source == 'cli'
+            ? 'Type a prompt below. The Cursor CLI starts a new chat on the computer, in the folder open in Cursor.'
+            : 'Type a prompt below. Cursor starts a new chat in its Agents window.',
       );
     }
     if (thread == null) {

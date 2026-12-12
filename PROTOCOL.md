@@ -98,6 +98,27 @@ A `chat_delta` carries `fromSeq` and `total`; on a gap the app reloads the chat 
 When the agent finishes, the asking device gets one `chat_response` with the final answer
 (`correlationId` and `chatId` included).
 
+### Cursor CLI chats
+
+Add `source: "cli"` to `list_chats`, `get_chat`, `watch_chat`, `unwatch_chat`, `watch_chats`,
+`agent_prompt`, `agent_stop` or `get_file_diff` to use the chats made with the Cursor CLI on the
+computer (`~/.cursor/chats`) instead of the Agents window. The replies have the same shapes as for
+Agents-window chats, tagged `source: "cli"`:
+
+- `chats`: one row per CLI chat, newest first, grouped by the folder it was started in. Sub-agent runs
+  are left out.
+- `chat` / `chat_delta`: prompts, work summaries and answers. While a prompt runs, the answer streams
+  as `chat_delta` items; when it ends, the items are replaced with what the CLI saved.
+- `agent_prompt` runs `agent -p --resume <chatId>` in that chat's folder, or starts a new chat in the
+  folder open in Cursor (`newChat: true`; the `command_result` names the new `chatId`). Chats run in
+  parallel, up to 3 at once, and one chat can't run twice. The run ends with a `chat_response` to the
+  asking device: `success`, plus `error` (the CLI's own message) or `stopped: true`.
+- `agent_stop` stops only that chat's run.
+- `chat_statuses` reports `running` and `done` to devices that sent `watch_chats`.
+
+Approval prompts can't be answered from the app for CLI runs: what the CLI does with a command that
+needs approval depends on its own permission settings (for example a chat set to Run Everything).
+
 ### Remote actions
 
 `open_chat`, `new_chat`, `set_model` (`model`), `set_mode` (`mode`: Agent, Ask, Plan, Debug,

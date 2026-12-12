@@ -11,6 +11,7 @@ import { CONFIG } from "./config";
 import { CdpManager } from "./cdp/cdp-manager";
 import { claimAttempt, claimOnce, cursorBinary, scheduleRelaunchWithCdp } from "./cdp/relaunch";
 import { ChatWatcher } from "./chat-watcher";
+import { CliChatService } from "./cli-chat-service";
 import { TranscriptIndex } from "./transcripts/transcript-index";
 import { WorkspaceDiff } from "./transcripts/workspace-diff";
 import { CloudflareTunnelManager } from "./cloudflare-tunnel";
@@ -34,6 +35,7 @@ let cdpManager: CdpManager | null = null;
 let cloudflareTunnel: CloudflareTunnelManager | null = null;
 let telegramBridge: TelegramBridge | null = null;
 let chatWatcher: ChatWatcher | null = null;
+let cliChats: CliChatService | null = null;
 let outputChannel: vscode.OutputChannel;
 /** Connections webview panel (only refreshed while open) */
 let connectionsPanel: vscode.WebviewPanel | null = null;
@@ -360,7 +362,16 @@ export async function activate(context: vscode.ExtensionContext) {
       },
     },
   });
-  wsServer.onClientClosed((clientId) => chatWatcher?.forgetClient(clientId));
+  cliChats = new CliChatService({
+    send: (payload) => wsServer?.send(JSON.stringify(payload)),
+    log: (msg) => outputChannel.appendLine(msg),
+    defaultCwd: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir(),
+  });
+  commandRouter.setCliChats(cliChats);
+  wsServer.onClientClosed((clientId) => {
+    chatWatcher?.forgetClient(clientId);
+    cliChats?.forgetClient(clientId);
+  });
 
   outputChannel.appendLine(
     "[Cursor Remote] CLI mode is enabled - using Cursor CLI"
@@ -1308,6 +1319,11 @@ export async function deactivate(): Promise<void> {
   if (chatWatcher) {
     chatWatcher.dispose();
     chatWatcher = null;
+  }
+
+  if (cliChats) {
+    cliChats.dispose();
+    cliChats = null;
   }
 
   if (cdpManager) {

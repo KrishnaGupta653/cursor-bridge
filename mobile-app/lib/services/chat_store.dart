@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/chat_models.dart';
+import 'command_errors.dart';
 
 /// Sends one command to the extension; resolves to an error message, or null when it was sent.
 typedef CommandSender = Future<String?> Function(Map<String, dynamic> command);
@@ -13,9 +14,21 @@ enum ChatAttention { finished, waiting }
 /// Agents-window state for the app: the sidebar list, the open chat, the
 /// composer, and the replies to commands it sent.
 class ChatStore extends ChangeNotifier {
-  ChatStore({required this.send});
+  ChatStore({required this.send, this.source, this.autoOpen = false, this.preferredChatId, this.onOpen});
 
   final CommandSender send;
+
+  /// 'cli' for Cursor CLI chats: every command carries it, so the extension answers for those
+  /// chats in the same shapes as Agents-window chats. Null for the Agents window.
+  final String? source;
+
+  /// Open a chat by itself once the first list arrives: [preferredChatId] if listed, else the newest.
+  final bool autoOpen;
+  final String? Function()? preferredChatId;
+
+  /// Called with each chat the user opens, so it can be remembered.
+  final void Function(String chatId)? onOpen;
+  bool _autoOpened = false;
 
   /// Called when a chat in the list finishes or starts waiting for approval.
   void Function(ChatRow row, ChatAttention why)? onAttention;
@@ -89,6 +102,7 @@ class ChatStore extends ChangeNotifier {
       'type': type,
       'id': id,
       'deadline': DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+      if (source != null) 'source': source,
       ...fields,
     });
     if (err != null) {
@@ -112,7 +126,7 @@ class ChatStore extends ChangeNotifier {
   }
 
   void _fail(String message) {
-    error = message;
+    error = friendlyCommandError(message);
     notifyListeners();
   }
 
@@ -195,6 +209,7 @@ class ChatStore extends ChangeNotifier {
     }
     error = null;
     thread = ChatThread(chatId: chatId, title: row?.title ?? '', repoName: row?.group ?? '', loading: true);
+    onOpen?.call(chatId);
     notifyListeners();
     await _command('get_chat', {'chatId': chatId, 'limit': pageSize});
     _scheduleRenew();
@@ -349,6 +364,7 @@ class ChatStore extends ChangeNotifier {
     pendingPrompt = null;
     error = null;
     _resyncing = false;
+    _autoOpened = false;
     notifyListeners();
   }
 
@@ -395,6 +411,8 @@ class ChatStore extends ChangeNotifier {
         _sent.remove(correlationId);
         awaitingReply = false;
         pendingPrompt = null;
+        final failed = data['error'];
+        if (failed != null && data['stopped'] != true) error = friendlyCommandError(failed.toString());
         // No fallback to the composer's chat: during a draft that is still the chat open before.
         final chatId = data['chatId']?.toString();
         if (draft && chatId != null && chatId.isNotEmpty) {
@@ -433,6 +451,11 @@ class ChatStore extends ChangeNotifier {
     }
     hasMoreChats = data['hasMore'] == true;
     loadingChats = false;
+    if (autoOpen && !_autoOpened && offset == 0 && selectedChatId == null && !draft && chats.isNotEmpty) {
+      _autoOpened = true;
+      final preferred = preferredChatId?.call();
+      unawaited(selectChat(chats.any((c) => c.id == preferred) ? preferred! : chats.first.id));
+    }
   }
 
   /// Updates the rows the list already has; false when nothing changed.
@@ -536,6 +559,12 @@ class ChatStore extends ChangeNotifier {
         unawaited(refreshChats());
       }
       if (type == 'chat_action') unawaited(refreshChats());
+      // An extension too old for CLI chats answers the list as Agents-window chats, untagged:
+      // that reply goes elsewhere, and only this result arrives.
+      if (type == 'list_chats' && source != null && loadingChats && correlationId == _chatsRequest) {
+        loadingChats = false;
+        error = friendlyCommandError('Unknown command type: $source chats');
+      }
       return;
     }
     if (type == 'list_chats' && correlationId != _chatsRequest) return;
@@ -553,7 +582,7 @@ class ChatStore extends ChangeNotifier {
     _settle(type, forChat);
     // An older extension or relay doesn't know watch_chats; the list then just isn't live.
     if (type == 'watch_chat' || type == 'unwatch_chat' || type == 'watch_chats') return;
-    error = message;
+    error = friendlyCommandError(message);
   }
 
   @override

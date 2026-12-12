@@ -46,6 +46,8 @@ export interface CommandMessage {
   path?: string;
   model?: string;
   mode?: string;
+  /** "cli": a chat command for Cursor CLI chats rather than the Agents window. */
+  source?: string;
   /** approve_action/reject_action: the user confirmed this exact request. */
   confirmed?: boolean;
 }

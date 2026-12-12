@@ -11,6 +11,8 @@ import { AgentsWindow, CHAT_CHANGED, SidebarGroup, SidebarRow } from "./cdp/agen
 import { ChatWatcher } from "./chat-watcher";
 import { TranscriptIndex } from "./transcripts/transcript-index";
 import { WorkspaceDiff, diffFromSnippets } from "./transcripts/workspace-diff";
+import { editSnippets } from "./transcripts/transcript-index";
+import { CliChatService } from "./cli-chat-service";
 
 export interface ChatServices {
   index: TranscriptIndex;
@@ -31,6 +33,10 @@ export interface SidebarSnapshot {
 }
 
 const SIDEBAR_SNAPSHOT_ROWS = 300;
+/** Chat commands that a `source: "cli"` tag sends to Cursor CLI chats instead of the Agents window. */
+const CLI_CHAT_COMMANDS = new Set([
+  "list_chats", "get_chat", "watch_chat", "unwatch_chat", "watch_chats", "agent_prompt", "agent_stop", "get_file_diff",
+]);
 
 export const SESSION_CONTROL_OFF =
   "Session control is off on your Mac. In Cursor, run “Cursor Remote: Restart Cursor with Session Control”, then try again.";
@@ -49,9 +55,14 @@ export class CommandRouter {
   private wsServer: WebSocketServer;
   private outputChannel: vscode.OutputChannel;
   private chat: ChatServices | null = null;
+  private cliChats: CliChatService | null = null;
 
   setChatServices(services: ChatServices | null): void {
     this.chat = services;
+  }
+
+  setCliChats(service: CliChatService | null): void {
+    this.cliChats = service;
   }
 
   private audit(command: CommandMessage, ok: boolean, detail = ""): void {
@@ -139,7 +150,9 @@ export class CommandRouter {
       }
       let result: CommandResult | null = null;
 
-      switch (command.type) {
+      if (command.source === "cli" && CLI_CHAT_COMMANDS.has(command.type)) {
+        result = await this.handleCliChat(command);
+      } else switch (command.type) {
         case "insert_text":
           result = await this.handleInsertText(command);
           break;
@@ -689,6 +702,67 @@ export class CommandRouter {
       "cli"
     );
     return { success: true, message: "Prompt sent to Cursor CLI" };
+  }
+
+  /** Cursor CLI chats, answered in the same shapes as Agents-window chats and tagged `source: "cli"`. */
+  private async handleCliChat(command: CommandMessage): Promise<CommandResult> {
+    const cli = this.cliChats;
+    if (!cli) return { success: false, error: "Cursor CLI chats are not available" };
+    const sub = { clientId: command.clientId as string, targetDeviceId: command.senderDeviceId };
+    const reply = (payload: object) => this.wsServer.send(this.serializeReply(command, { source: "cli", ...payload }));
+    const chatId = typeof command.chatId === "string" ? command.chatId : "";
+    switch (command.type) {
+      case "list_chats": {
+        const chats = cli.list(command.query);
+        reply({ type: "chats", chats, groups: [], sidebar: true, offset: 0, hasMore: false });
+        return { success: true, data: { count: chats.length } };
+      }
+      case "get_chat": {
+        const page = await cli.page(chatId, command.before, command.limit);
+        reply({ type: "chat", ...page });
+        if (command.clientId && command.before == null) cli.watch(sub, chatId);
+        return { success: true, data: { total: page.total } };
+      }
+      case "watch_chat":
+        if (!command.clientId) return { success: false, error: "Unattributed watch" };
+        cli.watch(sub, chatId);
+        return { success: true, message: "Watching chat" };
+      case "unwatch_chat":
+        if (command.clientId) cli.unwatch(sub);
+        return { success: true, message: "Stopped watching" };
+      case "watch_chats":
+        if (!command.clientId) return { success: false, error: "Unattributed watch" };
+        cli.watchList(sub);
+        return { success: true, message: "Watching chat statuses" };
+      case "agent_prompt": {
+        const text = this.normalizePromptText(command.text || "");
+        if (!text) return { success: false, error: "Empty prompt" };
+        if (!command.clientId) return { success: false, error: "Unattributed prompt" };
+        const started = await cli.prompt(sub, text, command.newChat === true ? null : chatId, command.id);
+        this.audit(command, true, command.newChat === true ? "cli-new-chat" : "cli");
+        return { success: true, message: "Prompt sent to Cursor CLI", data: { chatId: started.chatId } };
+      }
+      case "agent_stop": {
+        const stopped = cli.stop(chatId);
+        this.audit(command, stopped, "cli");
+        return stopped ? { success: true, message: "Stopping" } : { success: false, error: "This chat is not running" };
+      }
+      case "get_file_diff": {
+        const { cwd, transcript } = await cli.folder(chatId);
+        const file = String(command.path);
+        let diff = cwd ? await this.requireChat().diff.fileDiff(cwd, file) : null;
+        if (diff && "error" in diff) return { success: false, error: diff.error };
+        if (!diff || !diff.diff) {
+          const snippets = editSnippets(transcript, file);
+          if (!diff && !snippets.length) return { success: false, error: "No diff available for this file" };
+          if (snippets.length) diff = diffFromSnippets(cwd && file.startsWith(cwd + "/") ? file.slice(cwd.length + 1) : file, snippets);
+        }
+        reply({ type: "file_diff", chatId, ...diff });
+        return { success: true };
+      }
+      default:
+        return { success: false, error: `${command.type} is not available for CLI chats` };
+    }
   }
 
   private requireChat(): ChatServices {
