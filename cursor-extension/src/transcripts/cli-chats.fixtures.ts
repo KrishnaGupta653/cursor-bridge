@@ -19,7 +19,7 @@ export function rootBlob(ids: string[]): Buffer {
 }
 
 /** Writes a CLI chat (meta.json + store.db) the way the Cursor CLI lays it out. */
-export function makeCliChat(root: string, id: string, meta: object, messages: object[]): void {
+export function makeCliChat(root: string, id: string, meta: object, messages: object[], store: object = {}): void {
   const dir = path.join(root, "workspacehash", id);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify(meta));
@@ -27,7 +27,7 @@ export function makeCliChat(root: string, id: string, meta: object, messages: ob
   const ids = blobs.map(blobId);
   const rootData = rootBlob(ids);
   const rootId = blobId(rootData.toString("hex"));
-  const storeMeta = Buffer.from(JSON.stringify({ agentId: id, latestRootBlobId: rootId })).toString("hex");
+  const storeMeta = Buffer.from(JSON.stringify({ agentId: id, latestRootBlobId: rootId, ...store })).toString("hex");
   const sql = [
     "create table blobs (id text primary key, data blob);",
     "create table meta (key text primary key, value text);",

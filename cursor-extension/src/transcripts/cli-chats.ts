@@ -31,6 +31,9 @@ export interface CliChatParsed {
   filesChanged: FileEdit[];
   /** The chat as transcript lines, for edit snippets when the folder has no git. */
   transcript: string;
+  /** The model the chat last ran with, and its own approval mode (allowlist, auto-review, unrestricted). */
+  lastModel?: string;
+  approvalMode?: string;
 }
 
 interface StoredMessage {
@@ -206,19 +209,23 @@ export async function query(db: string, sql: string, useBuiltin = true): Promise
   }
 }
 
-/** The chat's user and assistant messages, in order. */
-export async function readMessages(dbFile: string, useBuiltin = true): Promise<StoredMessage[]> {
+/** The chat's user and assistant messages, in order, and its stored settings. */
+export async function readMessages(
+  dbFile: string,
+  useBuiltin = true
+): Promise<{ messages: StoredMessage[]; meta: Record<string, unknown> }> {
   const [metaRow] = await query(dbFile, "select value from meta where key = '0'", useBuiltin);
-  let rootId = "";
+  let meta: Record<string, unknown> = {};
   try {
-    rootId = JSON.parse(Buffer.from(String(metaRow?.value ?? ""), "hex").toString("utf8")).latestRootBlobId ?? "";
+    meta = JSON.parse(Buffer.from(String(metaRow?.value ?? ""), "hex").toString("utf8")) ?? {};
   } catch {
-    rootId = "";
+    meta = {};
   }
-  if (!BLOB_ID.test(rootId)) return [];
+  const rootId = typeof meta.latestRootBlobId === "string" ? meta.latestRootBlobId : "";
+  if (!BLOB_ID.test(rootId)) return { messages: [], meta };
   const [rootRow] = await query(dbFile, `select hex(data) as d from blobs where id = '${rootId}'`, useBuiltin);
   const ids = rootMessageIds(Buffer.from(String(rootRow?.d ?? ""), "hex")).filter((id) => BLOB_ID.test(id));
-  if (!ids.length) return [];
+  if (!ids.length) return { messages: [], meta };
   // Only prompts and replies: tool output can be large and isn't shown.
   const list = ids.map((id) => `'${id}'`).join(",");
   const rows = await query(
@@ -235,7 +242,7 @@ export async function readMessages(dbFile: string, useBuiltin = true): Promise<S
       // skip an unreadable message
     }
   }
-  return ids.map((id) => byId.get(id)).filter((m): m is StoredMessage => !!m);
+  return { messages: ids.map((id) => byId.get(id)).filter((m): m is StoredMessage => !!m), meta };
 }
 
 function mtime(file: string): number {
@@ -257,9 +264,14 @@ export async function readCliChat(chatId: string, root = cliChatsRoot(), useBuil
   const stamp = `${mtime(db)}:${mtime(db + "-wal")}:${found.chat.updatedAt}`;
   const hit = cache.get(chatId);
   if (hit && hit.stamp === stamp) return { ...hit.parsed, chat: found.chat };
-  const transcript = toTranscript(await readMessages(db, useBuiltin));
+  const { messages, meta } = await readMessages(db, useBuiltin);
+  const transcript = toTranscript(messages);
   const { items, filesChanged } = parseTranscript(chatId, transcript);
-  const parsed = { chat: found.chat, items, filesChanged, transcript };
+  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const parsed = {
+    chat: found.chat, items, filesChanged, transcript,
+    lastModel: text(meta.lastUsedModel), approvalMode: text(meta.approvalMode),
+  };
   cache.delete(chatId);
   cache.set(chatId, { stamp, parsed });
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value as string);

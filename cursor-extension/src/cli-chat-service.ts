@@ -5,7 +5,7 @@
  * one process per chat. Nothing is broadcast: every payload names its subscriber.
  */
 
-import { ChildProcess, spawn } from "child_process";
+import { ChildProcess, execFile, spawn } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -29,8 +29,41 @@ export interface CliChatServiceOptions {
   /** Minimum gap between streamed updates, per subscriber kind. */
   localDeltaMs?: number;
   relayDeltaMs?: number;
+  /** cursorRemote.cliApproval, set on the computer only: the phone can't loosen it. */
+  approval?: () => CliApproval;
+  /** The CLI's own settings, for the approval mode in effect when it isn't overridden. */
+  cliConfigFile?: string;
+  /** The CLI's models; `agent --list-models` when omitted. */
+  listModels?: () => Promise<CliModel[]>;
 }
 
+export type CliApproval = "cli" | "auto-review" | "run-everything";
+export interface CliModel {
+  id: string;
+  name: string;
+}
+type CliMode = "Agent" | "Ask" | "Plan";
+
+/** Flags a run gets for the approval setting; "cli" leaves the CLI's own settings in charge. */
+export function approvalArgs(approval: CliApproval): string[] {
+  return approval === "run-everything" ? ["--force"] : approval === "auto-review" ? ["--auto-review"] : [];
+}
+
+const APPROVAL_LABELS: Record<string, string> = {
+  allowlist: "Allowlist", "auto-review": "Auto-review", unrestricted: "Run Everything", "run-everything": "Run Everything",
+};
+
+/** `agent --list-models` lines: "id - Display Name". */
+export function parseModelList(out: string): CliModel[] {
+  const models: CliModel[] = [];
+  for (const line of out.split("\n")) {
+    const m = /^(\S+) - (.+?)(?: \(default\))?\s*$/.exec(line.trim());
+    if (m) models.push({ id: m[1], name: m[2] });
+  }
+  return models;
+}
+
+const MODELS_TTL_MS = 10 * 60 * 1000;
 export const CLI_NOT_FOUND = "Cursor CLI (agent) is not installed on the computer. Install it from https://cursor.com/cli";
 const WATCH_TTL_MS = 10 * 60 * 1000;
 const NEW_CHAT_TIMEOUT_MS = 60_000;
@@ -171,6 +204,11 @@ export class CliChatService {
   private lists = new Map<string, Subscriber & { expiresAt: number }>();
   private readonly root: string;
   private readonly maxRuns: number;
+  /** Model and mode picked on the phone, per chat ("" = the next new chat). */
+  private prefs = new Map<string, { model?: string; mode?: CliMode }>();
+  /** What each chat last ran with and its own approval mode, from its store. */
+  private known = new Map<string, { lastModel?: string; approvalMode?: string; folder: string; title: string }>();
+  private models: { at: number; list: CliModel[] } | null = null;
 
   constructor(private readonly options: CliChatServiceOptions) {
     this.root = options.root ?? cliChatsRoot();
@@ -206,11 +244,69 @@ export class CliChatService {
 
   composer(chatId: string | null, title = "", folder = ""): Record<string, unknown> {
     const running = !!chatId && this.runs.has(chatId);
+    const pref = this.prefs.get(chatId ?? "") ?? {};
+    const known = chatId ? this.known.get(chatId) : undefined;
+    const modelId = pref.model ?? known?.lastModel ?? "";
+    const model = this.models?.list.find((m) => m.id === modelId)?.name ?? modelId;
+    const approval = APPROVAL_LABELS[this.approvalInEffect(known?.approvalMode)] ?? "CLI settings";
     return {
-      chatId, title, model: "", mode: "Agent", running,
-      environment: folder ? `Cursor CLI · ${folder}` : "Cursor CLI",
-      available: { model: false, mode: false, stop: running, prompt: true },
+      chatId, title, model, mode: pref.mode ?? "Agent", running,
+      environment: [folder ? `Cursor CLI · ${folder}` : "Cursor CLI", `Approvals: ${approval}`].join("  ·  "),
+      available: { model: true, mode: true, stop: running, prompt: true },
     };
+  }
+
+  /** The composer for a chat already opened (or the next new chat, when null). */
+  composerFor(chatId: string | null): Record<string, unknown> {
+    const known = chatId ? this.known.get(chatId) : undefined;
+    return this.composer(chatId, known?.title ?? "", known?.folder ?? "");
+  }
+
+  /** The setting on the computer, else the chat's own approval mode, else the CLI's. */
+  private approvalInEffect(chatMode?: string): string {
+    const setting = this.options.approval?.() ?? "cli";
+    if (setting !== "cli") return setting;
+    if (chatMode) return chatMode;
+    try {
+      const file = this.options.cliConfigFile ?? path.join(os.homedir(), ".cursor", "cli-config.json");
+      const mode = JSON.parse(fs.readFileSync(file, "utf8"))?.approvalMode;
+      return typeof mode === "string" ? mode : "allowlist";
+    } catch {
+      return "allowlist";
+    }
+  }
+
+  /** The CLI's models by display name, cached for a while (listing takes about two seconds). */
+  async listModels(): Promise<CliModel[]> {
+    if (this.models && Date.now() - this.models.at < MODELS_TTL_MS) return this.models.list;
+    const list = await (this.options.listModels ?? (() => this.runListModels()))();
+    this.models = { at: Date.now(), list };
+    return list;
+  }
+
+  private runListModels(): Promise<CliModel[]> {
+    const bin = (this.options.agentBinary ?? findAgentBinary)();
+    if (!bin) return Promise.reject(new Error(CLI_NOT_FOUND));
+    return new Promise((resolve, reject) => {
+      execFile(bin, ["--list-models"], { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+        const list = parseModelList(String(stdout));
+        if (list.length) resolve(list);
+        else reject(new Error(String(stderr).trim().split("\n").pop() || error?.message || "The CLI listed no models"));
+      });
+    });
+  }
+
+  /** Picks the model for [chatId]'s next runs (null: the next new chat). Accepts a name or an ID. */
+  async setModel(chatId: string | null, model: string): Promise<void> {
+    const list = await this.listModels();
+    const picked = list.find((m) => m.name === model || m.id === model);
+    if (!picked) throw new Error(`The Cursor CLI has no model "${model}"`);
+    this.prefs.set(chatId ?? "", { ...this.prefs.get(chatId ?? ""), model: picked.id });
+  }
+
+  setMode(chatId: string | null, mode: string): void {
+    if (mode !== "Agent" && mode !== "Ask" && mode !== "Plan") throw new Error("CLI chats run in Agent, Ask or Plan mode");
+    this.prefs.set(chatId ?? "", { ...this.prefs.get(chatId ?? ""), mode });
   }
 
   /** One page of a chat, as `get_chat` returns it. While it runs, the run's live items end it. */
@@ -224,6 +320,7 @@ export class CliChatService {
       chat = parsed.chat;
       items = parsed.items;
       filesChanged = parsed.filesChanged;
+      this.known.set(chatId, { lastModel: parsed.lastModel, approvalMode: parsed.approvalMode, folder: chat.folder, title: chat.title });
     } catch (err) {
       if (!run) throw err;
     }
@@ -298,8 +395,12 @@ export class CliChatService {
       baseTotal = parsed.items.length;
       title = parsed.chat.title;
     }
+    const pref = this.prefs.get(chatId ?? "") ?? {};
     const args = [
       ...(chatId ? ["--resume", chatId] : []),
+      ...(pref.model ? ["--model", pref.model] : []),
+      ...(pref.mode === "Ask" || pref.mode === "Plan" ? ["--mode", pref.mode.toLowerCase()] : []),
+      ...approvalArgs(this.options.approval?.() ?? "cli"),
       "-p", "--output-format", "stream-json", "--stream-partial-output", "--", text,
     ];
     const proc = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NODE_NO_WARNINGS: "1" } });
@@ -330,6 +431,11 @@ export class CliChatService {
           return;
         }
         run.chatId = run.stream.sessionId;
+        const draft = this.prefs.get("");
+        if (draft) {
+          this.prefs.set(run.chatId, draft);
+          this.prefs.delete("");
+        }
         this.started(run);
         resolve(run.chatId);
       };

@@ -832,8 +832,11 @@ class _Composer extends StatelessWidget {
               child: Center(
                 child: store.loadingModels
                     ? const CircularProgressIndicator(strokeWidth: 2)
-                    : const Text('No models found. Is the Agents window open in Cursor?',
-                        style: TextStyle(color: Cr.textSecondary)),
+                    : Text(
+                        store.source == 'cli'
+                            ? 'No models found. Is the Cursor CLI installed and signed in on the computer?'
+                            : 'No models found. Is the Agents window open in Cursor?',
+                        style: const TextStyle(color: Cr.textSecondary)),
               ),
             );
           }

@@ -366,6 +366,10 @@ export async function activate(context: vscode.ExtensionContext) {
     send: (payload) => wsServer?.send(JSON.stringify(payload)),
     log: (msg) => outputChannel.appendLine(msg),
     defaultCwd: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir(),
+    approval: () => {
+      const value = vscode.workspace.getConfiguration("cursorRemote").get<string>("cliApproval", "cli");
+      return value === "auto-review" || value === "run-everything" ? value : "cli";
+    },
   });
   commandRouter.setCliChats(cliChats);
   wsServer.onClientClosed((clientId) => {

@@ -118,7 +118,22 @@
           "default": true,
           "description": "When the Telegram bot starts, send \"Cursor Remote started\" with a link to the relay session (no pairing code). At most once every 2 minutes."
         },
-        "cursorRemote.remoteActions": {
+        "cursorRemote.cliApproval": {
+      "type": "string",
+      "enum": [
+        "cli",
+        "auto-review",
+        "run-everything"
+      ],
+      "enumDescriptions": [
+        "Follow the Cursor CLI's own approval setting for each chat.",
+        "Auto-review: the CLI runs calls it judges safe and refuses the rest.",
+        "Run Everything: run every command unless the CLI's deny list blocks it."
+      ],
+      "default": "cli",
+      "markdownDescription": "How Cursor CLI chats run commands that need approval when prompted from a paired phone, which can't answer approval prompts. Only this computer can change it; the app shows the mode in effect."
+    },
+    "cursorRemote.remoteActions": {
           "type": "string",
           "enum": [
             "enabled",

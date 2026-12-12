@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { CliChatService, CliStream } from "../cli-chat-service";
+import { CliApproval, CliChatService, CliStream, approvalArgs, parseModelList } from "../cli-chat-service";
 import { CHAT, SAMPLE, makeCliChat } from "./cli-chats.fixtures";
 
 const NEW_ID = "cccccccc-1111-2222-3333-444444444444";
@@ -53,6 +53,7 @@ function fakeAgent(dir: string): string {
     `#!/bin/sh
 if [ "$1" = "--resume" ]; then ID="$2"; else ID="${NEW_ID}"; fi
 pwd > "${dir}/cwd"
+printf '%s\n' "$@" > "${dir}/args"
 echo "{\\"type\\":\\"system\\",\\"subtype\\":\\"init\\",\\"session_id\\":\\"$ID\\"}"
 for a in "$@"; do last="$a"; done
 if [ "$last" = "hang" ]; then exec sleep 30; fi
@@ -64,7 +65,13 @@ ${lines}
   return bin;
 }
 
-function setup(maxRuns = 3) {
+function writeConfig(root: string, body: string): string {
+  const file = path.join(root, "cli-config.json");
+  fs.writeFileSync(file, body);
+  return file;
+}
+
+function setup(maxRuns = 3, approval: CliApproval = "cli", cliConfig = '{"approvalMode":"allowlist"}') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cr-cli-service-"));
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-cli-cwd-")));
   makeCliChat(root, CHAT, { title: "CC-PRS", cwd: work, hasConversation: true, updatedAtMs: 2 }, SAMPLE);
@@ -78,6 +85,9 @@ function setup(maxRuns = 3) {
     root,
     maxRuns,
     localDeltaMs: 10,
+    approval: () => approval,
+    cliConfigFile: writeConfig(root, cliConfig),
+    listModels: async () => [{ id: "auto", name: "Auto" }, { id: "gpt-5.2", name: "GPT-5.2" }],
   });
   return { root, work, service, sent };
 }
@@ -150,4 +160,70 @@ test("a failed run reports the CLI's own error", async () => {
   assert.equal(done.success, false);
   assert.match(done.error, /Authentication required/);
   service.dispose();
+});
+
+test("the model list is read from `agent --list-models` output", () => {
+  const out = "Available models\n\nauto - Auto (default)\ngpt-5.3-codex - Codex 5.3\nclaude-opus-5-5-high - Claude Opus 5.5 1M High\n\nTip: use --model <id> to switch.";
+  assert.deepEqual(parseModelList(out), [
+    { id: "auto", name: "Auto" },
+    { id: "gpt-5.3-codex", name: "Codex 5.3" },
+    { id: "claude-opus-5-5-high", name: "Claude Opus 5.5 1M High" },
+  ]);
+});
+
+test("the approval setting maps to the CLI's own flags; the default adds none", () => {
+  assert.deepEqual(approvalArgs("cli"), []);
+  assert.deepEqual(approvalArgs("auto-review"), ["--auto-review"]);
+  assert.deepEqual(approvalArgs("run-everything"), ["--force"]);
+});
+
+const args = (root: string) => fs.readFileSync(path.join(root, "args"), "utf8").trim().split("\n");
+
+test("the model and mode picked on the phone, and the computer's approval setting, reach the run", async () => {
+  const { root, service, sent } = setup(3, "auto-review");
+  await service.page(CHAT);
+  await service.setModel(CHAT, "GPT-5.2");
+  service.setMode(CHAT, "Plan");
+  await assert.rejects(service.setModel(CHAT, "Nope"), /no model "Nope"/);
+  assert.throws(() => service.setMode(CHAT, "Debug"), /Agent, Ask or Plan/);
+  await service.prompt(phone, "go", CHAT);
+  await waitFor(() => sent.some((p) => p.type === "chat_response"));
+  const a = args(root);
+  assert.deepEqual(a.slice(0, 7), ["--resume", CHAT, "--model", "gpt-5.2", "--mode", "plan", "--auto-review"]);
+  const composer = service.composerFor(CHAT);
+  assert.equal(composer.model, "GPT-5.2");
+  assert.equal(composer.mode, "Plan");
+  assert.match(String(composer.environment), /Approvals: Auto-review/);
+  service.dispose();
+});
+
+test("picks made for New Chat carry over to the chat the CLI creates", async () => {
+  const { root, service, sent } = setup();
+  await service.setModel(null, "auto");
+  service.setMode(null, "Ask");
+  const { chatId } = await service.prompt(phone, "start", null);
+  await waitFor(() => sent.some((p) => p.type === "chat_response"));
+  assert.ok(args(root).includes("--mode") && args(root).includes("ask"));
+  assert.equal(service.composerFor(chatId).mode, "Ask");
+  assert.equal(service.composerFor(null).mode, "Agent", "the next new chat starts fresh");
+  service.dispose();
+});
+
+test("the approval shown is the computer's setting, else the chat's own, else the CLI's", async () => {
+  let { service } = setup(3, "run-everything");
+  assert.match(String(service.composerFor(null).environment), /Approvals: Run Everything/);
+  service.dispose();
+
+  ({ service } = setup(3, "cli", '{"approvalMode":"auto-review"}'));
+  assert.match(String(service.composerFor(null).environment), /Approvals: Auto-review/, "the CLI's own setting");
+  service.dispose();
+
+  const fixture = setup(3, "cli", '{"approvalMode":"auto-review"}');
+  makeCliChat(fixture.root, CHAT, { title: "CC-PRS", cwd: os.tmpdir(), hasConversation: true, updatedAtMs: 3 }, SAMPLE, { approvalMode: "unrestricted", lastUsedModel: "gpt-5.2" });
+  await fixture.service.page(CHAT);
+  await fixture.service.listModels();
+  const composer = fixture.service.composerFor(CHAT);
+  assert.match(String(composer.environment), /Approvals: Run Everything/, "the chat's own mode wins over the CLI default");
+  assert.equal(composer.model, "GPT-5.2", "the chat's last model, by name");
+  fixture.service.dispose();
 });

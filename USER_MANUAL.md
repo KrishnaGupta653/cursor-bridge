@@ -242,6 +242,7 @@ Type `Cursor Remote` or `cursorRemote` in the settings search box.
 **Main settings:**
 - **Cursor Remote: Enable Cdp** (`cursorRemote.enableCdp`) - allow session control (required to control the Agents window)
 - **Cursor Remote: Remote Actions** (`cursorRemote.remoteActions`) - `disabled` turns off opening chats/new chats, model and mode changes, stop, and approve/reject from the phone and Telegram
+- **Cursor Remote: Cli Approval** (`cursorRemote.cliApproval`) - how Cursor CLI chats prompted from the phone handle commands that need approval: `cli` (the CLI's own setting, default), `auto-review` or `run-everything`. The app shows the mode in effect but can't change it
 - **Cursor Remote: Relay Server Url** (`cursorRemote.relayServerUrl`) - your relay's https address; **Cursor Remote: Set Up** fills it in
 - **Cursor Remote: Allowed Web Socket Origins** (`cursorRemote.allowedWebSocketOrigins`) - browser origins allowed in local mode
 

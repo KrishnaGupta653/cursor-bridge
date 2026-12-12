@@ -36,6 +36,7 @@ const SIDEBAR_SNAPSHOT_ROWS = 300;
 /** Chat commands that a `source: "cli"` tag sends to Cursor CLI chats instead of the Agents window. */
 const CLI_CHAT_COMMANDS = new Set([
   "list_chats", "get_chat", "watch_chat", "unwatch_chat", "watch_chats", "agent_prompt", "agent_stop", "get_file_diff",
+  "list_models", "set_model", "set_mode",
 ]);
 
 export const SESSION_CONTROL_OFF =
@@ -746,6 +747,20 @@ export class CommandRouter {
         const stopped = cli.stop(chatId);
         this.audit(command, stopped, "cli");
         return stopped ? { success: true, message: "Stopping" } : { success: false, error: "This chat is not running" };
+      }
+      case "list_models": {
+        const models = await cli.listModels();
+        reply({ type: "models", models: models.map((m) => m.name) });
+        return { success: true };
+      }
+      case "set_model":
+      case "set_mode": {
+        const target = chatId || null;
+        if (command.type === "set_model") await cli.setModel(target, String(command.model));
+        else cli.setMode(target, String(command.mode));
+        this.audit(command, true, command.type === "set_model" ? `cli model=${String(command.model).slice(0, 40)}` : `cli mode=${command.mode}`);
+        reply({ type: "composer_state", chatId: target, state: cli.composerFor(target) });
+        return { success: true };
       }
       case "get_file_diff": {
         const { cwd, transcript } = await cli.folder(chatId);

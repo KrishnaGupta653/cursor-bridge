@@ -89,6 +89,35 @@ void main() {
     store.dispose();
   });
 
+  test('model and mode picks go to the CLI chat, tagged for CLI chats', () async {
+    final (store, sent, _) = cliStore();
+    store.applyInbound(cliList());
+    await store.loadModels();
+    await store.setModel('GPT-5.2');
+    await store.setMode('Plan');
+    final picks = sent.where((c) => c['type'] == 'list_models' || c['type'] == 'set_model' || c['type'] == 'set_mode');
+    expect(picks.map((c) => [c['type'], c['source'], c['chatId']]).toList(), [
+      ['list_models', 'cli', null],
+      ['set_model', 'cli', newest],
+      ['set_mode', 'cli', newest],
+    ]);
+    store.applyInbound({
+      'type': 'composer_state',
+      'source': 'cli',
+      'chatId': newest,
+      'state': {
+        'chatId': newest,
+        'model': 'GPT-5.2',
+        'mode': 'Plan',
+        'environment': 'Cursor CLI · krishnagupta  ·  Approvals: Run Everything',
+        'available': {'model': true, 'mode': true, 'stop': false, 'prompt': true},
+      },
+    });
+    expect(store.liveComposer?.model, 'GPT-5.2');
+    expect(store.liveComposer?.environment, contains('Approvals: Run Everything'));
+    store.dispose();
+  });
+
   testWidgets('CLI chats list by folder without Cursor-sidebar actions, and New Chat explains where it runs', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1400, 900);

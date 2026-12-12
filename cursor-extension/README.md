@@ -152,6 +152,7 @@ written to the **Cursor Remote** output as an `[Audit]` line.
 |---------|---------|---------|
 | `cursorRemote.enableCdp` | `false` | Allow session control of Cursor's windows |
 | `cursorRemote.remoteActions` | `enabled` | `disabled` turns off open/new chat, model, mode, stop, approve and reject from the phone and Telegram |
+| `cursorRemote.cliApproval` | `cli` | How Cursor CLI chats prompted from the phone handle commands that need approval: the CLI's own setting, `auto-review`, or `run-everything`. Only the computer can change it |
 | `cursorRemote.relayServerUrl` | none | Your relay (`https://…`); Set Up fills it in |
 | `cursorRemote.appUrl` | hosted app | Web app the phone links open; only for a self-hosted app |
 | `cursorRemote.allowedWebSocketOrigins` | localhost:8080 | Browser origins allowed on the local server |

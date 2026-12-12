@@ -114,10 +114,15 @@ Agents-window chats, tagged `source: "cli"`:
   parallel, up to 3 at once, and one chat can't run twice. The run ends with a `chat_response` to the
   asking device: `success`, plus `error` (the CLI's own message) or `stopped: true`.
 - `agent_stop` stops only that chat's run.
+- `list_models` answers `models` (the CLI's model names). `set_model` (`model`: a name or ID) and
+  `set_mode` (`mode`: Agent, Ask or Plan) apply to that chat's next runs (`--model`, `--mode`), or to
+  the next new chat without `chatId`, and answer `composer_state`. Its `environment` names the folder
+  and the approval mode in effect.
 - `chat_statuses` reports `running` and `done` to devices that sent `watch_chats`.
 
-Approval prompts can't be answered from the app for CLI runs: what the CLI does with a command that
-needs approval depends on its own permission settings (for example a chat set to Run Everything).
+Approval prompts can't be answered from the app for CLI runs. `cursorRemote.cliApproval`, set on the
+computer only, decides: `cli` (default) leaves the CLI's own setting in charge, `auto-review` adds
+`--auto-review`, and `run-everything` adds `--force`.
 
 ### Remote actions
 

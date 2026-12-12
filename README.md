@@ -86,6 +86,9 @@ control the phone can still read chats.
   after a confirm tap, and never automatically.
 - **Every remote action is audited** in the Cursor Remote output, and all of them can be turned off with
   `cursorRemote.remoteActions`.
+- **CLI approvals are set on the computer.** The phone can't answer approval prompts for Cursor CLI chats,
+  so `cursorRemote.cliApproval` decides (default: the CLI's own setting). The app shows the mode in
+  effect but can't change it.
 - **Secrets stay local.** The Telegram token lives in a file only your user can read; Diagnose reports
   never contain tokens or codes.
 
