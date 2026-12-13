@@ -103,6 +103,14 @@ agent login
 
 A browser opens and you log in with your Cursor account. Authentication is saved, so you only need to log in once.
 
+Or use an API key instead: add it to your shell profile (`~/.zshrc`, `~/.bash_profile`…).
+
+```bash
+export CURSOR_API_KEY=your-key
+```
+
+The extension reads `CURSOR_API_KEY` from your login shell for the CLI chats it runs, even when the editor was opened from the Dock and didn't load the profile itself. A newly added key is picked up within a minute, with no restart; a changed key needs a window reload.
+
 #### Check authentication status
 
 ```bash

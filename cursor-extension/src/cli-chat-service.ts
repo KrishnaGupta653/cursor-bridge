@@ -35,6 +35,8 @@ export interface CliChatServiceOptions {
   cliConfigFile?: string;
   /** The CLI's models; `agent --list-models` when omitted. */
   listModels?: () => Promise<CliModel[]>;
+  /** CURSOR_API_KEY for the CLI; the editor's environment, else the login shell's, when omitted. */
+  apiKey?: () => Promise<string>;
 }
 
 export type CliApproval = "cli" | "auto-review" | "run-everything";
@@ -64,6 +66,7 @@ export function parseModelList(out: string): CliModel[] {
 }
 
 const MODELS_TTL_MS = 10 * 60 * 1000;
+export const NO_KEY_HINT = "On the computer, add export CURSOR_API_KEY=your-key to ~/.zshrc (no restart needed), or run agent login in a terminal.";
 export const CLI_NOT_FOUND = "Cursor CLI (agent) is not installed on the computer. Install it from https://cursor.com/cli";
 const WATCH_TTL_MS = 10 * 60 * 1000;
 const NEW_CHAT_TIMEOUT_MS = 60_000;
@@ -196,6 +199,26 @@ export function findAgentBinary(env: NodeJS.ProcessEnv = process.env, home = os.
   return null;
 }
 
+const KEY_MARK = "__CURSOR_REMOTE_KEY__";
+
+/**
+ * CURSOR_API_KEY as the user's login shell sets it (~/.zshrc, ~/.bash_profile…): an editor
+ * opened from the Dock or Finder doesn't read shell profiles. "" when unset or the shell fails.
+ */
+export function readShellApiKey(shell = process.env.SHELL || "/bin/zsh"): Promise<string> {
+  return new Promise((resolve) => {
+    // A marker separates the value from anything the profile itself prints.
+    execFile(shell, ["-ilc", `printf '\\n${KEY_MARK}%s' "$CURSOR_API_KEY"`], { timeout: 8_000 }, (_error, stdout) => {
+      const out = String(stdout ?? "");
+      const at = out.lastIndexOf(KEY_MARK);
+      resolve(at < 0 ? "" : out.slice(at + KEY_MARK.length).trim());
+    });
+  });
+}
+
+/** How long a missing key is remembered before the shell is asked again. */
+const NO_KEY_TTL_MS = 60_000;
+
 export class CliChatService {
   private runs = new Map<string, Run>();
   /** Runs for new chats until the CLI names them. */
@@ -209,6 +232,7 @@ export class CliChatService {
   /** What each chat last ran with and its own approval mode, from its store. */
   private known = new Map<string, { lastModel?: string; approvalMode?: string; folder: string; title: string }>();
   private models: { at: number; list: CliModel[] } | null = null;
+  private key: { at: number; value: string } | null = null;
 
   constructor(private readonly options: CliChatServiceOptions) {
     this.root = options.root ?? cliChatsRoot();
@@ -276,6 +300,20 @@ export class CliChatService {
     }
   }
 
+  /** CURSOR_API_KEY for the CLI: kept once found; a missing one is looked up again after a minute. */
+  private async apiKey(): Promise<string> {
+    if (this.key && (this.key.value || Date.now() - this.key.at < NO_KEY_TTL_MS)) return this.key.value;
+    const value = await (this.options.apiKey ?? (async () => process.env.CURSOR_API_KEY || readShellApiKey()))();
+    this.key = { at: Date.now(), value };
+    return value;
+  }
+
+  /** The editor's environment for the CLI, plus the API key when one is set. */
+  private async cliEnv(): Promise<NodeJS.ProcessEnv> {
+    const key = await this.apiKey();
+    return { ...process.env, NODE_NO_WARNINGS: "1", ...(key ? { CURSOR_API_KEY: key } : {}) };
+  }
+
   /** The CLI's models by display name, cached for a while (listing takes about two seconds). */
   async listModels(): Promise<CliModel[]> {
     if (this.models && Date.now() - this.models.at < MODELS_TTL_MS) return this.models.list;
@@ -287,13 +325,13 @@ export class CliChatService {
   private runListModels(): Promise<CliModel[]> {
     const bin = (this.options.agentBinary ?? findAgentBinary)();
     if (!bin) return Promise.reject(new Error(CLI_NOT_FOUND));
-    return new Promise((resolve, reject) => {
-      execFile(bin, ["--list-models"], { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+    return this.cliEnv().then((env) => new Promise((resolve, reject) => {
+      execFile(bin, ["--list-models"], { timeout: 30_000, maxBuffer: 4 * 1024 * 1024, env }, (error, stdout, stderr) => {
         const list = parseModelList(String(stdout));
         if (list.length) resolve(list);
         else reject(new Error(String(stderr).trim().split("\n").pop() || error?.message || "The CLI listed no models"));
       });
-    });
+    }));
   }
 
   /** Picks the model for [chatId]'s next runs (null: the next new chat). Accepts a name or an ID. */
@@ -403,7 +441,7 @@ export class CliChatService {
       ...approvalArgs(this.options.approval?.() ?? "cli"),
       "-p", "--output-format", "stream-json", "--stream-partial-output", "--", text,
     ];
-    const proc = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NODE_NO_WARNINGS: "1" } });
+    const proc = spawn(bin, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: await this.cliEnv() });
     const run: Run = { chatId, proc, sub, correlationId, prompt: text, baseTotal, stream: new CliStream(), stderr: "", stopped: false, title, folder: path.basename(cwd) };
     this.options.log(`[CLI chats] ${chatId ? `resume ${chatId}` : "new chat"} in ${cwd}`);
 
@@ -509,7 +547,8 @@ export class CliChatService {
   private failure(run: Run): string | null {
     if (run.stream.error) return run.stream.error;
     const lines = run.stderr.split("\n").map((l) => l.trim()).filter(Boolean);
-    return lines.find((l) => /^error/i.test(l)) ?? lines[lines.length - 1] ?? null;
+    const error = lines.find((l) => /^error/i.test(l)) ?? lines[lines.length - 1] ?? null;
+    return error && /authentication required/i.test(error) && !this.key?.value ? `${error} ${NO_KEY_HINT}` : error;
   }
 
   private async finished(run: Run, code: number | null): Promise<void> {

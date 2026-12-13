@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { CliApproval, CliChatService, CliStream, approvalArgs, parseModelList } from "../cli-chat-service";
+import { CliApproval, CliChatService, CliStream, NO_KEY_HINT, approvalArgs, parseModelList, readShellApiKey } from "../cli-chat-service";
 import { CHAT, SAMPLE, makeCliChat } from "./cli-chats.fixtures";
 
 const NEW_ID = "cccccccc-1111-2222-3333-444444444444";
@@ -54,6 +54,7 @@ function fakeAgent(dir: string): string {
 if [ "$1" = "--resume" ]; then ID="$2"; else ID="${NEW_ID}"; fi
 pwd > "${dir}/cwd"
 printf '%s\n' "$@" > "${dir}/args"
+echo "\${CURSOR_API_KEY:-none}" > "${dir}/key"
 echo "{\\"type\\":\\"system\\",\\"subtype\\":\\"init\\",\\"session_id\\":\\"$ID\\"}"
 for a in "$@"; do last="$a"; done
 if [ "$last" = "hang" ]; then exec sleep 30; fi
@@ -71,7 +72,7 @@ function writeConfig(root: string, body: string): string {
   return file;
 }
 
-function setup(maxRuns = 3, approval: CliApproval = "cli", cliConfig = '{"approvalMode":"allowlist"}') {
+function setup(maxRuns = 3, approval: CliApproval = "cli", cliConfig = '{"approvalMode":"allowlist"}', key = "") {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cr-cli-service-"));
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cr-cli-cwd-")));
   makeCliChat(root, CHAT, { title: "CC-PRS", cwd: work, hasConversation: true, updatedAtMs: 2 }, SAMPLE);
@@ -88,6 +89,7 @@ function setup(maxRuns = 3, approval: CliApproval = "cli", cliConfig = '{"approv
     approval: () => approval,
     cliConfigFile: writeConfig(root, cliConfig),
     listModels: async () => [{ id: "auto", name: "Auto" }, { id: "gpt-5.2", name: "GPT-5.2" }],
+    apiKey: async () => key,
   });
   return { root, work, service, sent };
 }
@@ -159,7 +161,29 @@ test("a failed run reports the CLI's own error", async () => {
   const done = sent.find((p) => p.type === "chat_response")!;
   assert.equal(done.success, false);
   assert.match(done.error, /Authentication required/);
+  assert.ok(done.error.endsWith(NO_KEY_HINT), "says where to set the key");
   service.dispose();
+});
+
+test("the API key from the shell profile reaches the CLI; with a key the hint is left out", async () => {
+  const { root, service, sent } = setup(3, "cli", '{"approvalMode":"allowlist"}', "key-from-zshrc");
+  await service.prompt(phone, "fail", CHAT, "req-k");
+  await waitFor(() => sent.some((p) => p.type === "chat_response"));
+  assert.equal(fs.readFileSync(path.join(root, "key"), "utf8").trim(), "key-from-zshrc");
+  assert.ok(!sent.find((p) => p.type === "chat_response")!.error.includes(NO_KEY_HINT));
+  service.dispose();
+});
+
+test("readShellApiKey reads the login shell's CURSOR_API_KEY, ignoring what the profile prints", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cr-shell-"));
+  const shell = path.join(dir, "fake-zsh");
+  // Stands in for `zsh -ilc <cmd>` after ~/.zshrc printed a banner and exported the key.
+  fs.writeFileSync(shell, `#!/bin/sh\necho "Welcome __banner__"\nexport CURSOR_API_KEY=key_abc123\neval "$2"\n`, { mode: 0o755 });
+  assert.equal(await readShellApiKey(shell), "key_abc123");
+  const bare = path.join(dir, "bare-zsh");
+  fs.writeFileSync(bare, `#!/bin/sh\nunset CURSOR_API_KEY\neval "$2"\n`, { mode: 0o755 });
+  assert.equal(await readShellApiKey(bare), "");
+  assert.equal(await readShellApiKey(path.join(dir, "missing")), "");
 });
 
 test("the model list is read from `agent --list-models` output", () => {
