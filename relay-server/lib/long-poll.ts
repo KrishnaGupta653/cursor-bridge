@@ -8,7 +8,7 @@
 export const MAX_WAIT_MS = 25_000;
 const SUBSCRIBE_TIMEOUT_MS = 5_000;
 /** After a wake, sends that follow within this long go in the same answer (one poll, not several). */
-export const GATHER_MS = 100;
+export const GATHER_MS = 25;
 
 export const wakeChannel = (queueKey: string) => `wake:${queueKey}`;
 

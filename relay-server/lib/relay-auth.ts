@@ -1,6 +1,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { securityStore } from "./security-store.js";
 import { RelaySecurity, SecurityError, validSessionId, type Principal } from "./relay-security.js";
+
+/** Requests one paired device may make each minute. */
+export const PRINCIPAL_REQUESTS_PER_MINUTE = 600;
 export const relaySecurity = new RelaySecurity(securityStore);
 export function cors(res: VercelResponse): void {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -56,7 +59,8 @@ export async function authorize(req: VercelRequest, role?: Principal["role"], se
     if (input.deviceId !== undefined && input.deviceId !== principal.deviceId) throw new SecurityError(403, "DEVICE_MEMBERSHIP_REQUIRED");
     if (input.deviceType !== undefined && input.deviceType !== principal.role) throw new SecurityError(403, "CAPABILITY_ROLE_MISMATCH");
   }
-  await security.limit(`principal:${principal.verifier}`, 180);
+  // A terminal streams both ways: keystrokes, output and the polls that fetch it, several a second.
+  await security.limit(`principal:${principal.verifier}`, PRINCIPAL_REQUESTS_PER_MINUTE);
   // Downstream handlers only see authenticated identity, including GET endpoints.
   const identity = { sessionId: principal.sessionId, deviceId: principal.deviceId, deviceType: principal.role };
   req.body = { ...parsed, ...identity };

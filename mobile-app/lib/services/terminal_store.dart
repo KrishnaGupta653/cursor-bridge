@@ -16,13 +16,15 @@ class TermSession {
 
 /// Terminals on the computer: the list, the one on screen, and keystrokes paced for the link.
 class TerminalStore extends ChangeNotifier {
-  TerminalStore({required this.send, required this.isRelay, this.relayGap = const Duration(milliseconds: 400)});
+  TerminalStore({required this.send, required this.isRelay, this.relayBurst = 5, this.relayPerSecond = 4});
 
   /// Sends a command; returns why it didn't reach the computer, or null.
   final Future<String?> Function(Map<String, dynamic> command) send;
-  /// Over the relay every message is a request, so keystrokes are batched.
+  /// Over the relay every message is a request, so keystrokes are paced: up to [relayBurst] sends go
+  /// at once, then [relayPerSecond] a second, with what is typed meanwhile batched.
   final bool Function() isRelay;
-  final Duration relayGap;
+  final int relayBurst;
+  final double relayPerSecond;
 
   /// The computer's terminals, from the last `terminals` reply.
   List<Map<String, dynamic>> listed = const [];
@@ -129,8 +131,15 @@ class TerminalStore extends ChangeNotifier {
   String? _pendingFor;
   String _pending = '';
   bool _inflight = false;
-  DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
+  late double _tokens = relayBurst.toDouble();
+  DateTime _refilledAt = DateTime.now();
   Timer? _inputTimer;
+
+  void _refill() {
+    final now = DateTime.now();
+    _tokens = (_tokens + now.difference(_refilledAt).inMicroseconds / 1e6 * relayPerSecond).clamp(0, relayBurst.toDouble());
+    _refilledAt = now;
+  }
 
   /// Keystrokes for [id]: sent at once, or batched while a send is on its way.
   void input(String id, String data) {
@@ -144,9 +153,11 @@ class TerminalStore extends ChangeNotifier {
 
   void _schedule() {
     if (_inflight || _inputTimer != null || _pending.isEmpty) return;
-    final gap = isRelay() ? relayGap : Duration.zero;
-    var wait = _lastSent.add(gap).difference(DateTime.now());
-    if (wait.isNegative) wait = Duration.zero;
+    var wait = Duration.zero;
+    if (isRelay()) {
+      _refill();
+      if (_tokens < 1) wait = Duration(milliseconds: ((1 - _tokens) / relayPerSecond * 1000).ceil());
+    }
     _inputTimer = Timer(wait, () {
       _inputTimer = null;
       _flushNow();
@@ -162,7 +173,10 @@ class TerminalStore extends ChangeNotifier {
     final data = _pending.length > 60000 ? _pending.substring(0, 60000) : _pending;
     _pending = _pending.substring(data.length);
     _inflight = true;
-    _lastSent = DateTime.now();
+    if (isRelay()) {
+      _refill();
+      _tokens = (_tokens - 1).clamp(0, relayBurst.toDouble());
+    }
     _command('term_input', {'terminalId': id, 'data': data}).whenComplete(() {
       _inflight = false;
       _schedule();

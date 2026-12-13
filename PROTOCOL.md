@@ -47,7 +47,8 @@ Phone / Web app  ⇄  HTTPS relay (Vercel + Upstash Redis)  ⇄  Cursor extensio
 4. `{"type": "ping"}` is answered with `{"type": "pong"}` and is not a command.
 
 Browsers must also come from an origin listed in `cursorRemote.allowedWebSocketOrigins`.
-Each connection is rate-limited (120 messages per minute).
+Each connection is rate-limited (120 messages per minute, plus 1,200 `term_input` and `term_resize`
+messages, whose IDs are kept only until their deadline).
 
 ## Command envelope
 
@@ -140,8 +141,9 @@ Login shells on the computer, on a real terminal (the editor's own node-pty). Th
 - `term_input` (`terminalId`, `data`: keystrokes, at most 64 KB) and `term_resize` (`terminalId`,
   `cols`, `rows`) send no reply when they succeed.
 - `term_output` (`terminalId`, `data`) streams the shell's output to attached devices, one message at
-  a time per device and at least 400 ms apart over the relay (output in between is batched), so it
-  arrives in order and within the relay's rate limit.
+  a time per device. Over the relay, up to 5 messages go at once and then about 4 a second (output in
+  between is batched), so it arrives in order and within the relay's rate limit of 600 requests a
+  minute per device.
 - `term_exit` (`terminalId`, `exitCode`, null when closed) is sent when the shell ends.
 - `term_close` (`terminalId`) ends the shell; `term_detach` stops sending this device its output.
 

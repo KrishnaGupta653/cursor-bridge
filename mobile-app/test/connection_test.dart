@@ -144,6 +144,31 @@ void main() {
     conn.dispose();
   });
 
+  testWidgets('a poll refused for too many requests pauses briefly and keeps the connection', (tester) async {
+    var polls = 0;
+    final client = MockClient((req) async {
+      if (req.url.path == '/api/poll') {
+        polls++;
+        return polls == 1
+            ? http.Response(jsonEncode({'success': false, 'errorCode': 'RATE_LIMITED'}), 429)
+            : http.Response(jsonEncode({'success': true, 'data': {'messages': [], 'longPoll': polls < 3}}), 200);
+      }
+      return http.Response(jsonEncode({'success': true, 'protocolVersion': 2,
+        'data': {'deviceId': 'mobile-1', 'token': 'a' * 43, 'messages': []}}), 200);
+    });
+    final conn = CursorConnection(relayUrl: 'https://relay.test');
+    await http.runWithClient(() async {
+      await conn.connectRelay('ABC123', '123456');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(polls, 1);
+      expect(conn.connected, isTrue, reason: 'a 429 is not a lost connection');
+      await tester.pump(const Duration(milliseconds: 2100));
+      expect(polls, greaterThanOrEqualTo(2), reason: 'polling resumes after the pause');
+      expect(conn.connected, isTrue);
+    }, () => client);
+    conn.dispose();
+  });
+
   group('relay connect errors', () {
     Future<CursorConnection> connectWith(int status, String errorCode, {bool firstOk = true, VoidCallback? onGaveUp}) async {
       var calls = 0;

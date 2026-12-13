@@ -762,6 +762,12 @@ class CursorConnection extends ChangeNotifier {
         _schedulePoll(payload is Map && payload['longPoll'] == true ? Duration.zero : pollDelay);
         return;
       }
+      if (response.statusCode == 429) {
+        // Too many requests this minute: a short pause, not a lost connection.
+        _polling = false;
+        _schedulePoll(const Duration(seconds: 2));
+        return;
+      }
       _stopPolling();
       if ([401, 403].contains(response.statusCode)) {
         await _forgetRelayLogin(session);

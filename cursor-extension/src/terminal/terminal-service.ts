@@ -53,9 +53,16 @@ export interface TerminalServiceOptions {
   maxTerminals?: number;
   /** Characters of output kept per terminal, replayed to a phone that attaches. */
   scrollback?: number;
-  /** Minimum gap between output messages, per subscriber kind. */
+  /** Minimum gap between output messages to a local (Wi-Fi, tunnel) subscriber. */
   localGapMs?: number;
-  relayGapMs?: number;
+  /**
+   * Relay pacing: up to [relayBurst] messages go at once, then [relayPerSecond] a second, so a steady
+   * stream stays within the relay's per-device rate limit while typing echoes without delay.
+   */
+  relayBurst?: number;
+  relayPerSecond?: number;
+  /** Output arriving within this long of the first piece goes in the same relay message (one redraw, one message). */
+  relayGatherMs?: number;
   attachTtlMs?: number;
 }
 
@@ -75,6 +82,9 @@ interface Attachment extends TerminalSubscriber {
   timer: NodeJS.Timeout | null;
   lastSentAt: number;
   expiresAt: number;
+  /** Relay sends this subscriber may make now (refills over time). */
+  tokens: number;
+  refilledAt: number;
 }
 
 interface Term {
@@ -232,7 +242,10 @@ export class TerminalService {
     const old = term.subs.get(k);
     if (old?.timer) clearTimeout(old.timer);
     // The scrollback in the reply covers everything so far; only later output is pushed.
-    term.subs.set(k, { ...sub, pending: "", inflight: false, timer: null, lastSentAt: 0, expiresAt: this.expiry() });
+    term.subs.set(k, {
+      ...sub, pending: "", inflight: false, timer: null, lastSentAt: 0, expiresAt: this.expiry(),
+      tokens: this.options.relayBurst ?? 5, refilledAt: Date.now(),
+    });
   }
 
   private renew(sub: TerminalSubscriber, term: Term): void {
@@ -261,14 +274,24 @@ export class TerminalService {
     }
   }
 
-  /** One message in flight per subscriber, at least a gap apart: in order, and within the relay's rate limit. */
+  /** One message in flight per subscriber, paced: in order, and within the relay's rate limit. */
   private schedule(term: Term, a: Attachment): void {
     if (a.timer || a.inflight || !a.pending) return;
-    const gap = isRelay(a) ? (this.options.relayGapMs ?? 400) : (this.options.localGapMs ?? 10);
-    const wait = Math.max(0, a.lastSentAt + gap - Date.now());
+    let wait: number;
+    if (isRelay(a)) {
+      this.refill(a);
+      const perSecond = this.options.relayPerSecond ?? 4;
+      wait = a.tokens >= 1 ? (this.options.relayGatherMs ?? 8) : Math.ceil(((1 - a.tokens) / perSecond) * 1000);
+    } else {
+      wait = Math.max(0, a.lastSentAt + (this.options.localGapMs ?? 10) - Date.now());
+    }
     a.timer = setTimeout(() => {
       a.timer = null;
       if (term.subs.get(subKey(a)) !== a || !a.pending) return;
+      if (isRelay(a)) {
+        this.refill(a);
+        a.tokens = Math.max(0, a.tokens - 1);
+      }
       const data = a.pending;
       a.pending = "";
       a.inflight = true;
@@ -280,6 +303,13 @@ export class TerminalService {
           this.schedule(term, a);
         });
     }, wait);
+  }
+
+  private refill(a: Attachment): void {
+    const now = Date.now();
+    const burst = this.options.relayBurst ?? 5;
+    a.tokens = Math.min(burst, a.tokens + ((now - a.refilledAt) / 1000) * (this.options.relayPerSecond ?? 4));
+    a.refilledAt = now;
   }
 
   private deliver(sub: TerminalSubscriber, payload: Record<string, unknown>): Promise<void> | void {

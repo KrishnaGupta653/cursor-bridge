@@ -18,7 +18,8 @@ class Harness {
         return c.future;
       },
       isRelay: () => relay,
-      relayGap: const Duration(milliseconds: 40),
+      relayBurst: 1,
+      relayPerSecond: 25,
     );
   }
 

@@ -120,3 +120,38 @@ test("typed command policy denies execution aliases and untargeted CDP prompts",
   assert.equal(remoteCommandError({ type: "insert_text", prompt: true }), null);
   assert.equal(remoteCommandError({ type: "insert_text", prompt: true }), null);
 });
+
+test("terminal keystrokes have their own budget: hundreds a minute, replays refused, other commands unaffected", async () => {
+  const auth = new WsAuth();
+  const got: string[] = [];
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  server.on("connection", ws => auth.attach(ws, () => {}, msg => {
+    got.push(String(msg.type));
+    if (msg.type === "get_sessions") ws.send(JSON.stringify({ type: "sessions", id: msg.id }));
+  }));
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const client = new WebSocket(`ws://127.0.0.1:${address.port}`);
+  try {
+    await once(client, "message");
+    const paired = once(client, "message");
+    client.send(JSON.stringify({ type: "pair", protocolVersion: 2, secret: auth.beginPairing() }));
+    await paired;
+    const deadline = Date.now() + 60_000;
+    for (let i = 0; i < 300; i++) {
+      client.send(JSON.stringify({ type: "term_input", id: `k${i}`, deadline, terminalId: "t1", data: "x" }));
+    }
+    const replay = once(client, "message");
+    client.send(JSON.stringify({ type: "term_input", id: "k5", deadline, terminalId: "t1", data: "x" }));
+    assert.equal(JSON.parse((await replay)[0].toString()).status, "duplicate");
+    const answered = once(client, "message");
+    client.send(JSON.stringify({ type: "get_sessions", id: "after-typing", deadline }));
+    assert.equal(JSON.parse((await answered)[0].toString()).type, "sessions");
+    assert.equal(got.filter((t) => t === "term_input").length, 300);
+    assert.equal(client.readyState, WebSocket.OPEN);
+  } finally {
+    client.terminate();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

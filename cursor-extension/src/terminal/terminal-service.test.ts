@@ -40,7 +40,7 @@ function setup(opts: { enabled?: boolean; spawn?: boolean; send?: (p: any) => Pr
     defaultCwd: () => os.tmpdir(),
     shell: "/bin/zsh",
     localGapMs: 0,
-    relayGapMs: 0,
+    relayGatherMs: 0,
     scrollback: opts.scrollback,
   });
   return { service, ptys, sent };
@@ -125,6 +125,30 @@ test("a shell that exits tells the phone and leaves the list; closing kills it",
   assert.equal(ptys[1].killed, true);
   assert.equal(service.close("t2"), false);
   assert.throws(() => service.input(phone, "t2", "x"), /ended/);
+  service.dispose();
+});
+
+test("relay output goes at once in bursts, then settles to the steady rate", async () => {
+  const sent: any[] = [];
+  const ptys: FakePty[] = [];
+  const service = new TerminalService({
+    send: (p) => { sent.push(p); },
+    log: () => {},
+    spawn: (f, a, o) => { const p = new FakePty(f, a, o); ptys.push(p); return p; },
+    enabled: () => true,
+    defaultCwd: () => os.tmpdir(),
+    relayBurst: 2,
+    relayPerSecond: 20,
+    relayGatherMs: 0,
+  });
+  service.open(relayPhone, undefined);
+  for (const piece of ["a", "b", "c"]) {
+    ptys[0].emit(piece);
+    await tick(2);
+  }
+  assert.deepEqual(sent.map((p) => p.data), ["a", "b"], "the burst goes at once");
+  await tick(80);
+  assert.deepEqual(sent.map((p) => p.data), ["a", "b", "c"], "then the rest, once a send is allowed");
   service.dispose();
 });
 
