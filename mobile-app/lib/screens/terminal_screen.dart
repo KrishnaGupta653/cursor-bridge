@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
+import '../services/app_settings.dart';
 import '../services/terminal_store.dart';
 import '../theme/app_theme.dart';
 
@@ -127,7 +128,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 : _view(s);
             }),
           ),
-          if (s != null && !s.exited) _keys(s),
+          if (s != null && s.exited) _ended(s),
+          // Phones lack these keys; a computer's keyboard has them.
+          if (s != null && !s.exited && _narrow) _keys(s),
         ]);
       },
     );
@@ -135,10 +138,22 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   static const _pad = EdgeInsets.fromLTRB(8, 6, 4, 0);
 
+  static const _minFont = 9.0;
+  static const _maxFont = 22.0;
+
+  bool get _narrow => MediaQuery.sizeOf(context).width < 720;
+
+  double get _fontSize => AppSettings().terminalFontSize ?? (_narrow ? 12.5 : 13.5);
+
   TerminalStyle get _style => TerminalStyle(
-        fontSize: MediaQuery.sizeOf(context).width < 600 ? 12.5 : 13.5,
+        fontSize: _fontSize,
         fontFamily: TermFont.ready ? TermFont.family : 'monospace',
       );
+
+  void _zoom(double by) {
+    final next = (_fontSize + by).clamp(_minFont, _maxFont);
+    setState(() => AppSettings().setTerminalFontSize(next));
+  }
 
   /// The view's size in cells, as the terminal will lay it out, so a new shell starts at its real size.
   void _measure(Size area) {
@@ -155,7 +170,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   Widget _view(TermSession s) {
     _wire(s);
-    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final narrow = _narrow;
     return Container(
       color: Cr.bg,
       padding: _pad,
@@ -198,6 +213,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
             ],
           ),
         ),
+        if (store.echo != null) _echo(store.echo!),
+        IconButton(
+          tooltip: 'Smaller text',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.text_decrease_rounded, size: 18),
+          onPressed: _fontSize > _minFont ? () => _zoom(-1) : null,
+        ),
+        IconButton(
+          tooltip: 'Larger text',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.text_increase_rounded, size: 18),
+          onPressed: _fontSize < _maxFont ? () => _zoom(1) : null,
+        ),
         IconButton(
           tooltip: 'New terminal',
           icon: store.opening
@@ -208,6 +236,50 @@ class _TerminalScreenState extends State<TerminalScreen> {
       ]),
     );
   }
+
+  /// How quickly typing echoes back: green when it feels instant, amber when it lags.
+  Widget _echo(Duration echo) {
+    final ms = echo.inMilliseconds;
+    final color = ms < 150 ? Cr.success : (ms < 400 ? Cr.warning : Cr.danger);
+    return Tooltip(
+      message: 'Typing echoes back in about $ms ms',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text('$ms ms', style: const TextStyle(fontSize: 11.5, color: Cr.textSecondary, fontFeatures: [FontFeature.tabularFigures()])),
+        ]),
+      ),
+    );
+  }
+
+  Widget _ended(TermSession s) => Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          color: Cr.surface,
+          border: Border(top: BorderSide(color: Cr.borderSubtle)),
+        ),
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(children: [
+          const Icon(Icons.power_settings_new_rounded, size: 16, color: Cr.textFaint),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              s.exitCode == null ? 'This terminal was closed.' : 'The shell exited with code ${s.exitCode}.',
+              style: const TextStyle(fontSize: 13, color: Cr.textSecondary),
+            ),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () {
+              _forget(s.id);
+              store.open();
+            },
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('New shell'),
+          ),
+        ]),
+      );
 
   Widget _tab(String id, String title) {
     final selected = id == store.currentId;
@@ -318,6 +390,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     void press(TerminalKey k) => s.terminal.keyInput(k);
     void send(String data) => store.input(s.id, data);
     return Container(
+      width: double.infinity,
       decoration: const BoxDecoration(
         color: Cr.surface,
         border: Border(top: BorderSide(color: Cr.borderSubtle)),
@@ -331,8 +404,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           key('Ctrl', () => setState(() => _ctrl = !_ctrl), on: _ctrl, tip: 'Ctrl + the next letter'),
           key('^C', () => send('\x03'), tip: 'Interrupt (Ctrl-C)'),
           key('←', () => press(TerminalKey.arrowLeft), tip: 'Left'),
-          key('↓', () => press(TerminalKey.arrowDown), tip: 'Down'),
           key('↑', () => press(TerminalKey.arrowUp), tip: 'Up'),
+          key('↓', () => press(TerminalKey.arrowDown), tip: 'Down'),
           key('→', () => press(TerminalKey.arrowRight), tip: 'Right'),
           key('^D', () => send('\x04'), tip: 'End of input (Ctrl-D)'),
           key('^Z', () => send('\x1a'), tip: 'Suspend (Ctrl-Z)'),

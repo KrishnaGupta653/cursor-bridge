@@ -40,6 +40,22 @@ class TerminalStore extends ChangeNotifier {
 
   TermSession? get current => currentId == null ? null : sessions[currentId];
 
+  /// How long the last keystrokes took to echo back (send to first output), smoothed; null until measured.
+  Duration? echo;
+  DateTime? _typedAt;
+
+  void _measured() {
+    final at = _typedAt;
+    if (at == null) return;
+    _typedAt = null;
+    final ms = DateTime.now().difference(at).inMilliseconds;
+    // Long gaps are a command running, not the connection.
+    if (ms > 3000) return;
+    final prev = echo?.inMilliseconds;
+    echo = Duration(milliseconds: prev == null ? ms : (prev * 0.6 + ms * 0.4).round());
+    _notify();
+  }
+
   final Map<String, String> _sent = {};
   int _seq = 0;
   Timer? _renew;
@@ -173,6 +189,7 @@ class TerminalStore extends ChangeNotifier {
     final data = _pending.length > 60000 ? _pending.substring(0, 60000) : _pending;
     _pending = _pending.substring(data.length);
     _inflight = true;
+    _typedAt ??= DateTime.now();
     if (isRelay()) {
       _refill();
       _tokens = (_tokens - 1).clamp(0, relayBurst.toDouble());
@@ -206,7 +223,10 @@ class TerminalStore extends ChangeNotifier {
       case 'term_output':
         final s = sessions[m['terminalId']];
         final data = m['data'];
-        if (s != null && data is String) s.terminal.write(data);
+        if (s != null && data is String) {
+          s.terminal.write(data);
+          if (s.id == currentId) _measured();
+        }
         return true;
       case 'term_exit':
         _onExit(m);

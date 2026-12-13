@@ -16,6 +16,7 @@ class AppSettings extends ChangeNotifier {
   static const String _keyConnectionHistory = 'connection_history';
   static const String _keyNotifyChats = 'notify_chats';
   static const String _keySidebarWidth = 'sidebar_width';
+  static const String _keyTerminalFontSize = 'terminal_font_size';
   static const String _keyLastCliChat = 'last_cli_chat';
   static const String _keyClassicCliView = 'classic_cli_view';
 
@@ -28,6 +29,7 @@ class AppSettings extends ChangeNotifier {
   List<ConnectionHistoryItem> _connectionHistory = [];
   bool _notifyChats = false;
   double? _sidebarWidth;
+  double? _terminalFontSize;
   String? _lastCliChatId;
   bool _classicCliView = false;
 
@@ -40,6 +42,8 @@ class AppSettings extends ChangeNotifier {
 
   /// The Agents sidebar's width on wide screens, once dragged.
   double? get sidebarWidth => _sidebarWidth;
+  /// The Terminal tab's text size; null uses the default for the screen width.
+  double? get terminalFontSize => _terminalFontSize;
 
   /// The Cursor CLI chat opened last, reopened on the next connect.
   String? get lastCliChatId => _lastCliChatId;
@@ -58,6 +62,7 @@ class AppSettings extends ChangeNotifier {
     _defaultAgentMode = prefs.getString(_keyDefaultAgentMode) ?? 'auto';
     _notifyChats = prefs.getBool(_keyNotifyChats) ?? false;
     _sidebarWidth = prefs.getDouble(_keySidebarWidth);
+    _terminalFontSize = prefs.getDouble(_keyTerminalFontSize);
     _lastCliChatId = prefs.getString(_keyLastCliChat);
     _classicCliView = prefs.getBool(_keyClassicCliView) ?? false;
 
@@ -81,6 +86,12 @@ class AppSettings extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyNotifyChats, value);
     notifyListeners();
+  }
+
+  Future<void> setTerminalFontSize(double value) async {
+    _terminalFontSize = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_keyTerminalFontSize, value);
   }
 
   Future<void> setSidebarWidth(double? value) async {

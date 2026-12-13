@@ -97,6 +97,18 @@ void main() {
     h.settle();
   });
 
+  test('the echo time is measured from a keystroke to the output that follows it', () async {
+    final h = Harness();
+    h.store.applyInbound({'type': 'term_opened', 'terminalId': 't1', 'data': ''});
+    expect(h.store.echo, isNull);
+    h.store.input('t1', 'l');
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    h.store.applyInbound({'type': 'term_output', 'terminalId': 't1', 'data': 'l'});
+    expect(h.store.echo!.inMilliseconds, inInclusiveRange(25, 200));
+    h.store.applyInbound({'type': 'term_output', 'terminalId': 't1', 'data': 'more output'});
+    expect(h.store.echo!.inMilliseconds, inInclusiveRange(25, 200), reason: 'output with no keystroke before it is not timed');
+  });
+
   test('a shell that exits is marked, and a failed command shows its error', () {
     final h = Harness();
     h.store.applyInbound({'type': 'term_opened', 'terminalId': 't1', 'data': ''});
@@ -118,7 +130,9 @@ void main() {
   });
 
   testWidgets('the Terminal tab shows the shell with the key row, or why it is off', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 800));
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(390 * 3, 800 * 3);
+    addTearDown(tester.view.reset);
     final h = Harness();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: TerminalScreen(store: h.store))));
     expect(h.sent.first['type'], 'term_list');
@@ -143,6 +157,5 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     h.store.dispose();
     await tester.pump(const Duration(seconds: 1));
-    await tester.binding.setSurfaceSize(null);
   });
 }
