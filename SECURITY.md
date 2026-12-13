@@ -30,6 +30,10 @@ Only the latest release of the extension, relay and web app gets security fixes.
   computer itself. When on, anyone holding a paired phone's credential can run any command as you,
   so turn it on only if you need it, and log out phones you no longer use. Opening and closing a
   terminal is written to the `[Audit]` log; keystrokes are not logged.
+- **Notifications** with the app closed go through your browser's push service (Apple or Google).
+  The relay encrypts each one for your phone, so the push service sees only that something was
+  sent. What your lock screen shows is the start of the reply; turn notifications off in Settings if
+  you'd rather not.
 - **Telegram** only answers the user and chat IDs in your settings file
   (`~/.config/cursor-remote/telegram.json`, readable only by you). Bot chats are not end-to-end
   encrypted: pairing messages are deleted when the code expires, and no shell access is offered.

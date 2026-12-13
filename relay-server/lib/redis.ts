@@ -160,6 +160,7 @@ export async function leaveSession(sessionId: string, deviceId: string): Promise
     getSessionRecord(sessionId),
     redis.zrem(REDIS_KEYS.sessionMobiles(sessionId), deviceId),
     redis.del(REDIS_KEYS.messagesForDevice(sessionId, deviceId)),
+    redis.hdel(REDIS_KEYS.pushSubscriptions(sessionId), deviceId),
   ]);
   if (stored?.mobileDeviceIds?.includes(deviceId)) {
     const mobileDeviceIds = stored.mobileDeviceIds.filter((id) => id !== deviceId);
@@ -247,6 +248,7 @@ export async function deleteSession(sessionId: string): Promise<void> {
     REDIS_KEYS.messagesPC2Mobile(sessionId),
     REDIS_KEYS.messagesMobile2PC(sessionId),
     REDIS_KEYS.commandEvents(sessionId),
+    REDIS_KEYS.pushSubscriptions(sessionId),
     ...[...devices].map((deviceId) => REDIS_KEYS.messagesForDevice(sessionId, deviceId))
   );
 }
@@ -282,4 +284,31 @@ export async function securityOperation(action: string, key: string, value: unkn
     "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return n",
     [redisKey], [ttl]);
   throw new Error("Unsupported security operation");
+}
+
+/** A phone's Web Push subscription, and whether its app said it went to the background. */
+export interface StoredPush {
+  subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
+  away: boolean;
+}
+
+export async function savePush(sessionId: string, deviceId: string, push: StoredPush, expiresAt: number): Promise<void> {
+  const redis = getRedis();
+  const key = REDIS_KEYS.pushSubscriptions(sessionId);
+  await Promise.all([redis.hset(key, { [deviceId]: JSON.stringify(push) }), redis.pexpireat(key, expiresAt)]);
+}
+
+export async function getPush(sessionId: string, deviceId: string): Promise<StoredPush | null> {
+  return parse<StoredPush>(await getRedis().hget(REDIS_KEYS.pushSubscriptions(sessionId), deviceId));
+}
+
+export async function removePush(sessionId: string, deviceId: string): Promise<void> {
+  await getRedis().hdel(REDIS_KEYS.pushSubscriptions(sessionId), deviceId);
+}
+
+/** When each of [deviceIds] last polled (ms), or 0 if it is not in the session's live set. */
+export async function lastSeenOf(sessionId: string, deviceIds: string[]): Promise<number[]> {
+  if (!deviceIds.length) return [];
+  const scores = await getRedis().zmscore(REDIS_KEYS.sessionMobiles(sessionId), deviceIds);
+  return (scores ?? []).map((s) => Number(s) || 0);
 }

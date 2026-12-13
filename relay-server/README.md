@@ -42,6 +42,9 @@ There is no SSE stream, no PC server and no database other than Redis.
   (**Cursor Remote: Revoke Relay Session**, or **Start New Relay Session**).
 - Failed authentication is rate-limited per client IP (`x-vercel-forwarded-for` / `x-real-ip`).
 - Bodies over 256 KB from a phone (4 MB from the Mac) are rejected with `413`.
+- **Notifications** (`lib/push.ts`): a reply for a phone whose app is in the background is also sent
+  as a Web Push, encrypted for that phone, so the push service can't read it. Subscriptions are
+  removed when the phone logs out, the session ends, or the push service says they are gone.
 
 ## Endpoints
 
@@ -53,6 +56,7 @@ There is no SSE stream, no PC server and no database other than Redis.
 | `/api/pair` | POST | Mac creates a pairing code |
 | `/api/send` | POST | Queue a message |
 | `/api/poll` | GET | Fetch queued messages and mark this device as seen. `wait=<seconds>` (up to 25) holds an empty poll until a message arrives |
+| `/api/push` | GET, POST | A phone's notifications: the key to subscribe with; subscribe, unsubscribe, away/here |
 | `/api/disconnect` | POST | Revoke this device (from the Mac: the whole session) |
 | `/api/health` | GET | Returns `{ "status": "healthy" }` and nothing else |
 | `/api/store` | GET | Storage label (always Upstash Redis) |
@@ -78,8 +82,11 @@ allows 12 functions per deployment.
    vercel --prod
    ```
 
-4. Check it: `curl https://<your-relay>/api/health` should return `"redis": "ok"`.
-5. In Cursor run **Cursor Remote: Set Up** and paste the relay address; phone links then carry it to the app.
+4. Optional, for notifications on the phone with the app closed: run `npx web-push generate-vapid-keys`
+   and set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` the same way, then deploy again. Without them
+   the app only notifies while it is open.
+5. Check it: `curl https://<your-relay>/api/health` should return `"redis": "ok"`.
+6. In Cursor run **Cursor Remote: Set Up** and paste the relay address; phone links then carry it to the app.
 
 ## Local development and tests
 

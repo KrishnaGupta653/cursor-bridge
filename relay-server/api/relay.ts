@@ -6,6 +6,7 @@ import health from "./health.js";
 import heartbeat from "./heartbeat.js";
 import pair from "./pair.js";
 import poll from "./poll.js";
+import push from "./push.js";
 import send from "./send.js";
 import session from "./session.js";
 import sessionsWithMobile from "./sessions-with-mobile.js";
@@ -22,6 +23,7 @@ const routes: Record<string, Handler> = {
   heartbeat,
   pair,
   poll,
+  push,
   send,
   session,
   "sessions-with-mobile": sessionsWithMobile,

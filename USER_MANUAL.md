@@ -460,6 +460,13 @@ cd build/web
 vercel --prod
 ```
 
+### Notifications
+
+Turn on **Settings → Notifications** to be told when a chat you sent a prompt to finishes or needs approval:
+
+- **While the app is open in the background**, the app notifies you itself.
+- **With the app closed** (over the relay), the relay sends a push notification when the reply arrives, if your relay has notification keys (see the relay's [README](./relay-server/README.md#deploy)). On iPhone this works only for the app added to the Home Screen (Share → Add to Home Screen) and opened from there. Tapping a notification opens its chat.
+
 ### Connection screen
 
 | Item | Local | Relay |

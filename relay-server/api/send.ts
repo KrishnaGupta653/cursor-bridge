@@ -3,6 +3,7 @@ import { withRelayAuth, relaySecurity, securityFailure, logUnexpected } from "..
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { sendMessage, getSession, appendCommandEvent } from "../lib/store.js";
 import { evaluateCommandPolicy } from "../lib/command-policy.js";
+import { notifyIfAway } from "../lib/push.js";
 import {
   ApiResponse,
   RelayMessage,
@@ -240,6 +241,8 @@ async function handler(req: VercelRequest, res: VercelResponse, principal: Princ
     // Enqueue: a reply goes only to the phone that asked; anything else to every live phone
     const recipients = targetDeviceId ? [targetDeviceId] : session.mobileDeviceIds ?? [];
     await sendMessage(sessionId, message, recipients);
+    // A reply to a phone whose app is in the background also goes out as a notification.
+    if (deviceType === "pc" && targetDeviceId) await notifyIfAway(sessionId, targetDeviceId, message);
 
     const response: ApiResponse<{
       messageId: string;

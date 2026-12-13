@@ -180,6 +180,8 @@ Authenticated calls send `Authorization: Bearer <capability token>`.
 | `POST /api/pair` | Mac | Create a pairing code: single use for 5 minutes, or with `{ "reusable": true }` the session's reusable code (see below). |
 | `POST /api/send` | both | Queue `{ sessionId, deviceId, deviceType, type, data }`. Bodies over 256 KB from a phone (4 MB from the Mac) get `413`. |
 | `GET /api/poll` | both | Fetch queued messages. Each poll also marks the device as seen. With `wait=<seconds>` (up to 25) an empty queue is held until a message arrives or the wait runs out; the answer then carries `longPoll: true`, meaning poll again at once. Without it (an older relay, or one that could not wait) poll on a timer. |
+| `GET /api/push` | phone | `{ publicKey, subscribed }`: the key to subscribe to notifications with, or `publicKey: null` when the relay has none. |
+| `POST /api/push` | phone | `{ action: "subscribe", subscription }` (the browser's `PushSubscription` JSON), `"unsubscribe"`, or `"away"` / `"here"` when the app goes to the background or comes back. |
 | `POST /api/disconnect` | both | Revoke this device's token. From the Mac it ends the session for everyone. |
 | `GET /api/session` | both | Session record. |
 | `GET /api/health` | anyone | `{ "status": "healthy" }` only. |
@@ -197,6 +199,10 @@ Rules the relay enforces:
   message arrives as soon as it is sent; against an older relay the extension polls every 2 s
   while a phone is active and every 25 s when idle; the relay allows 2 minutes).
 - Failed authentication is rate-limited per client IP.
+- Notifications: when the Mac sends a `chat_response` to a phone that has subscribed and whose app is
+  away (it said so, or hasn't polled for 35 seconds), the relay also sends it a Web Push: "Agent
+  replied" with the start of the reply, or "CLI chat replied" / "CLI chat failed". The payload is
+  encrypted for the phone (RFC 8291). Needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` on the relay.
 
 ### Pairing codes
 

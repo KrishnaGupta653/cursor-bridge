@@ -17,6 +17,7 @@ import 'services/web_attention_stub.dart'
 import 'screens/agent_control_center.dart';
 import 'screens/connection_landing.dart';
 import 'screens/terminal_screen.dart';
+import 'services/push_service.dart';
 import 'services/terminal_store.dart';
 import 'theme/app_theme.dart';
 import 'widgets/cr_ui.dart';
@@ -183,6 +184,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     send: (command) async => (await _conn.send(command)).failure,
     isRelay: () => !_conn.isLocal,
   );
+
+  /// Notifications with the app closed, through the relay.
+  late final PushSync _push = PushSync(
+    get: _conn.relayGet,
+    post: _conn.relayPost,
+    supported: () => attention.pushSupported,
+    subscribe: attention.pushSubscribe,
+    unsubscribe: attention.pushUnsubscribe,
+  );
+
+  /// A chat a tapped notification asked for, opened once connected.
+  (String, String)? _openFromNotification;
+
+  void _openChat(String source, String chatId) {
+    if (!_isConnected) {
+      _openFromNotification = (source, chatId);
+      return;
+    }
+    _openFromNotification = null;
+    final cli = source == 'cli';
+    if (mounted) setState(() => _selectedAgentBackend = cli ? 'cli' : 'cdp');
+    (cli ? _cliStore : _chats).selectChat(chatId);
+  }
+
+  bool get _wantsNotifications => AppSettings().notifyChats && attention.notificationPermission == 'granted';
 
   /// The CLI tab shows the chat view unless the classic screen was chosen in Settings.
   bool get _cliChatView => _selectedAgentBackend == 'cli' && !AppSettings().classicCliView;
@@ -355,6 +381,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (mounted && _selectedAgentBackend == 'cli') _refreshCli();
       if (mounted && _selectedAgentBackend == 'cdp') _refreshAgents();
       if (mounted) _terms.resync();
+      if (mounted && relay && _wantsNotifications) unawaited(_push.sync(true));
+      final open = _openFromNotification;
+      if (mounted && open != null) _openChat(open.$1, open.$2);
     });
   }
 
@@ -1757,6 +1786,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ..pollWhenHidden = (() => AppSettings().notifyChats && attention.notificationPermission == 'granted')
       ..addListener(_onConnectionChanged);
     _chats.onAttention = _notifyChat;
+    attention.onOpenChat(_openChat);
     _cliStore.onAttention = (row, why) => _notifyChat(row, why, cli: true);
     final linkRelay = widget.launchRelayUrl;
     if (linkRelay != null && linkRelay != _conn.relayUrl) {
@@ -1901,6 +1931,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _conn.setVisible(visible);
     _chats.setVisible(visible);
     _cliStore.setVisible(visible);
+    _push.visible(visible);
     if (state == AppLifecycleState.resumed && mounted) {
       Future.microtask(() {
         if (mounted) setState(() {});
@@ -2373,6 +2404,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   builder: (context) => SettingsPage(
                     relaySession: _conn.relaySession,
                     onLogOut: _conn.relaySession != null ? _confirmLogOut : null,
+                    onNotifications: _conn.type == ConnectionType.relay ? _push.sync : null,
                   ),
                 ),
               );
@@ -4482,11 +4514,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 // Settings Page
 // ============================================================
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, this.relaySession, this.onLogOut});
+  const SettingsPage({super.key, this.relaySession, this.onLogOut, this.onNotifications});
 
   final String? relaySession;
   /// Asks, then logs out of [relaySession]; true if it did. Null when not on the relay.
   final Future<bool> Function()? onLogOut;
+  /// Turns notifications with the app closed on or off; returns why they aren't available, or null.
+  /// Null when not on the relay.
+  final Future<String?> Function(bool on)? onNotifications;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -4644,7 +4679,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       title: const Text('Notifications'),
-      subtitle: const Text('When a chat finishes or needs approval while this tab is in the background'),
+      subtitle: const Text('When a chat finishes or needs approval, even with the app closed (iPhone: from the Home Screen app)'),
       value: _settings.notifyChats && attention.notificationPermission == 'granted',
       onChanged: (value) async {
         if (value && !await attention.requestNotifications()) {
@@ -4655,6 +4690,12 @@ class _SettingsPageState extends State<SettingsPage> {
           return;
         }
         await _settings.setNotifyChats(value);
+        final sync = widget.onNotifications;
+        if (sync == null) return;
+        final why = await sync(value);
+        if (why != null && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
+        }
       },
     );
   }

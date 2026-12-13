@@ -99,6 +99,8 @@ export const REDIS_KEYS = {
     `messages:${sessionId}:device:${deviceId}`,
   // Command event log (per-session timeline)
   commandEvents: (sessionId: string) => `events:${sessionId}:commands`,
+  // Web Push subscriptions (hash: deviceId → subscription and whether the app is away)
+  pushSubscriptions: (sessionId: string) => `push:${sessionId}`,
 } as const;
 
 // TTLs (seconds)
