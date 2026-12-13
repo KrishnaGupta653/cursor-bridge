@@ -485,6 +485,8 @@ The **Terminal** tab opens a login shell on the computer (`$SHELL -l`, in the fo
 3. Type on the phone's keyboard. The key row adds Esc, Tab, a sticky Ctrl (tap it, then a letter), Ctrl-C, arrows, Ctrl-D, Ctrl-Z, symbols and Paste
 4. **+** opens another terminal (up to 6); **×** ends one
 
+Over a slow link, what you type shows at once and the computer's echo replaces it a moment later. This starts after the shell has echoed one key since you last pressed Enter, an arrow or a Ctrl key, so a password prompt (which doesn't echo) never shows what you type. It also doesn't draw in full-screen programs.
+
 Terminals keep running when the phone disconnects or the app closes, and show their recent output when you come back. They end when the shell exits, you close them, or the editor window reloads. Over Wi-Fi or a tunnel each keystroke goes at once; over the relay, keystrokes and output are batched a few times a second to stay within its limits, so typing feels slower there.
 
 ---

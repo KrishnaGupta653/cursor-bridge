@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:xterm/xterm.dart';
 
+import 'term_predict.dart';
+
 /// One shell on the computer, as this phone shows it.
 class TermSession {
   TermSession(this.id, {this.title = ''}) : terminal = Terminal(maxLines: 5000);
@@ -12,6 +14,8 @@ class TermSession {
   Terminal terminal;
   bool exited = false;
   int? exitCode;
+  /// Typed characters drawn before the computer echoes them.
+  final TermPredictor predict = TermPredictor();
 }
 
 /// Terminals on the computer: the list, the one on screen, and keystrokes paced for the link.
@@ -161,6 +165,7 @@ class TerminalStore extends ChangeNotifier {
   void input(String id, String data) {
     final s = sessions[id];
     if (s == null || s.exited || data.isEmpty) return;
+    s.predict.typed(s.terminal, data);
     if (_pendingFor != null && _pendingFor != id) _flushNow();
     _pendingFor = id;
     _pending += data;
@@ -205,6 +210,7 @@ class TerminalStore extends ChangeNotifier {
     _resizeTimer?.cancel();
     _resizeTimer = Timer(const Duration(milliseconds: 250), () {
       final s = sessions[id];
+      s?.predict.reset();
       if (s != null && !s.exited) _command('term_resize', {'terminalId': id, 'cols': cols, 'rows': rows});
     });
   }
@@ -224,7 +230,7 @@ class TerminalStore extends ChangeNotifier {
         final s = sessions[m['terminalId']];
         final data = m['data'];
         if (s != null && data is String) {
-          s.terminal.write(data);
+          s.predict.output(s.terminal, data);
           if (s.id == currentId) _measured();
         }
         return true;
@@ -282,6 +288,7 @@ class TerminalStore extends ChangeNotifier {
     s.exited = false;
     // The reply carries all the scrollback, so start from a clean screen.
     final old = s.terminal;
+    s.predict.reset();
     s.terminal = Terminal(maxLines: 5000);
     s.terminal.resize(viewCols ?? old.viewWidth, viewRows ?? old.viewHeight);
     final data = m['data'];
