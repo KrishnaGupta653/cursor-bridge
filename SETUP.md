@@ -61,8 +61,15 @@ and your computer and forgets them after 5 minutes.
    (**Settings → Domains**).
 6. Check it: open `https://<your-relay>/api/health`. You should see `"redis":"ok"`.
 
-Optional, for speed: in the Vercel project, **Settings → Functions → Function Region**, choose the region
-nearest your Upstash database, then redeploy.
+For speed, the relay and its database should be in the same region, near you. The repository pins the
+relay to Mumbai in `relay-server/vercel.json` (`"regions": ["bom1"]`), which overrides Vercel's
+**Function Region** setting. If you're elsewhere, change it in your copy to the
+[region code](https://vercel.com/docs/regions) nearest your Upstash database
+(for example `iad1` for US East or `fra1` for Frankfurt), then redeploy.
+
+Optional, for notifications with the app closed: run `npx web-push generate-vapid-keys`, add the two
+values as `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in **Settings → Environment Variables**, and
+redeploy.
 
 ### By hand (if you prefer)
 
@@ -167,7 +174,9 @@ The phone can only reach Cursor while the computer is awake and online. If it sl
 |------|------|
 | Phone app | Pick a chat in the Agents sidebar, type to prompt it, approve or reject commands, stop runs |
 | Phone app, hover a chat (long-press on touch) | Pin, Unpin or Archive it, as in Cursor's sidebar |
-| Phone app → Settings → Notifications | A browser notification when a chat finishes or needs approval while the tab is in the background |
+| Phone app → Settings → Notifications | A notification when a chat finishes or needs approval; with the app closed too, if the relay has notification keys (iPhone: Home Screen app only) |
+| Phone app → CLI tab | Cursor CLI chats; needs the [Cursor CLI](https://cursor.com/cli) and `export CURSOR_API_KEY=…` in `~/.zshrc` (or `agent login`) |
+| Phone app → Terminal tab | A shell on the computer; turn on `cursorRemote.remoteTerminal` first |
 | Telegram `/chats` | Chats grouped like Cursor's sidebar; tap `/c_3`, then just type |
 | Telegram `/last`, `/stop`, `/model` | Latest reply, stop the agent, switch models |
 | Telegram `/pair` | One-tap sign-in link for a phone (works once, 5 minutes) |

@@ -5,8 +5,9 @@
 [![CI](https://github.com/KrishnaGupta653/cursor-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/KrishnaGupta653/cursor-bridge/actions/workflows/ci.yml)
 
 **Cursor's agents, in your pocket.** Start a long agent run, walk away, and keep it moving from your
-phone: read every chat in Cursor's Agents window, send prompts, approve or reject commands, stop runs,
-and get told when something finishes. From a web app or a Telegram bot, on any network.
+phone: read every chat in Cursor's Agents window or the Cursor CLI, send prompts, approve or reject
+commands, stop runs, use a terminal on your computer, and get a notification when a reply lands. From a
+web app or a Telegram bot, on any network.
 
 **[Set it up (about 15 minutes) →](SETUP.md)** · **[Open the web app →](https://cursor-remote-app.vercel.app)**
 
@@ -21,8 +22,13 @@ and get told when something finishes. From a web app or a Telegram bot, on any n
 - **Chat like you're at the desk.** Live replies, the agent's work (edits, commands, diffs), model and
   mode switching, Stop, and New Chat.
 - **Approve or reject** the exact command the agent is waiting on, after a confirm tap.
-- **Notifications** when a chat finishes or needs approval while the tab is in the background, and a
-  count in the tab title.
+- **Cursor CLI chats** in their own tab: the same chat view for chats run by the Cursor CLI (`agent`),
+  using the `CURSOR_API_KEY` from your shell profile.
+- **A real terminal on your computer** (off until you turn it on, on the computer): colors, history,
+  `vim`, `top` and `ssh`, a key row for Esc, Tab, Ctrl and arrows, and what you type shows at once even
+  over a slow link.
+- **Notifications** when a reply arrives, even with the app closed (on iPhone: from the Home Screen app),
+  plus a count in the tab title.
 - **Pin, Unpin and Archive** chats, the same buttons Cursor shows on hover (long-press on a phone).
 - **Still useful when the live view is off:** your pins and groups as Cursor last showed them, plus what
   to fix on the computer.
@@ -80,8 +86,11 @@ control the phone can still read chats.
 
 - **Paired devices only.** Single-use pairing codes that expire in 5 minutes, 24-hour sessions, hashed
   capability tokens, and **Log out** revokes a phone.
-- **Typed commands, no shell.** The phone can only send a fixed list of commands; terminal input, raw
+- **Typed commands, no shell by default.** The phone can only send a fixed list of commands; raw
   DevTools calls and arbitrary commands are rejected by both the relay and the extension.
+- **The terminal is opt-in, on the computer.** Until you turn on `cursorRemote.remoteTerminal`, terminal
+  commands are refused. When it's on, a paired phone can run anything you can, so log out phones you
+  no longer use.
 - **Approvals are request-bound.** Approve or reject only acts on the exact request the phone showed,
   after a confirm tap, and never automatically.
 - **Every remote action is audited** in the Cursor Remote output, and all of them can be turned off with
@@ -91,6 +100,8 @@ control the phone can still read chats.
   effect but can't change it.
 - **Secrets stay local.** The Telegram token lives in a file only your user can read; Diagnose reports
   never contain tokens or codes.
+- **Notifications are encrypted for your phone.** Apple's and Google's push services only see that
+  something was sent.
 
 Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
@@ -98,6 +109,12 @@ Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 - **Cost:** free on Vercel Hobby, the Upstash free tier and Telegram for one person's use. Browser
   notifications make a hidden tab check the relay every 30 seconds, which uses more of the free quota.
+- **Speed:** put the relay and its database in the same region, near you. `relay-server/vercel.json`
+  pins the relay to Mumbai (`"regions": ["bom1"]`); change it to
+  [your nearest region](https://vercel.com/docs/regions) before deploying.
+- **Notifications with the app closed** need a key pair on the relay (`VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY`); see [relay-server/README.md](relay-server/README.md#deploy). Without it the app
+  only notifies while it's open.
 - **Platforms:** tested on macOS. Windows and Linux work; [SETUP.md](SETUP.md) notes the differences.
   The computer has to stay awake.
 - **Cursor updates:** reading the Agents window relies on Cursor's UI, which can change between releases.
@@ -109,6 +126,7 @@ Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 | Doc | For |
 |-----|-----|
 | [SETUP.md](SETUP.md) | Step-by-step setup with links, troubleshooting, reset and uninstall |
+| [AGENTS.md](AGENTS.md) | For AI coding agents (Claude Code, Cursor, Codex): set this project up on a laptop, build, test and deploy |
 | [USER_MANUAL.md](USER_MANUAL.md) | Every feature and setting, same-Wi-Fi mode, CLI mode |
 | [SECURITY.md](SECURITY.md) | Threat model and vulnerability reporting |
 | [PROTOCOL.md](PROTOCOL.md) | Message format (protocol v2) and the full command list |
@@ -133,6 +151,8 @@ npm --workspace cursor-extension test               # extension: compile + unit 
 - Branches follow Git Flow (`feature/*` from `develop`) with
   [Conventional Commits](https://www.conventionalcommits.org). Install the hooks with
   `./scripts/install-git-flow-hooks.sh`.
+
+Setting up with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 
 Issues and pull requests are welcome. Please include the **Diagnose** report with bug reports.
 
