@@ -76,3 +76,19 @@ test("an editor that refuses session control says so, instead of asking for a re
   f.state.refused = true;
   assert.equal((await f.list()).liveOff, "session-control-refused");
 });
+
+test("commands the transport marked for CLI chats go to the CLI service, tagged in the reply", async () => {
+  const replies: any[] = [];
+  const router = new CommandRouter({}, { send: (raw: string) => replies.push(JSON.parse(raw)) }, { appendLine() {} });
+  router.log = () => {};
+  const listed: string[] = [];
+  router.setCliChats({ list: () => { listed.push("cli"); return [{ id: "c1", title: "CLI chat" }]; } });
+  router.setChatServices({
+    index: { list: () => { listed.push("agents"); return { chats: [] }; } },
+    diff: {}, watcher: {}, remoteActionsEnabled: () => true, agents: () => null,
+  });
+  await router.handleCommand({ type: "list_chats", id: "l1", clientId: "relay:S1", senderDeviceId: "phone", source: "relay", backend: "cli" });
+  assert.deepEqual(listed, ["cli"]);
+  const chats = replies.find((r) => r.type === "chats");
+  assert.deepEqual([chats.source, chats.chats[0].id, chats.correlationId], ["cli", "c1", "l1"]);
+});

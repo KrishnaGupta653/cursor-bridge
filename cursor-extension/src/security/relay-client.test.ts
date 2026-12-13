@@ -459,3 +459,20 @@ test("polls wait on the relay and go again at once when it long-polls; older rel
     assert.equal(relay.client.nextPollDelay(), 2000, "a relay that could not wait is not polled in a loop");
   } finally { await relay.close(); }
 });
+
+test("the CLI tab's tag survives the relay, which stamps its own source", async () => {
+  const deadline = Date.now() + 60_000;
+  const relay = await fakeRelay({
+    "/api/poll": () => [200, { success: true, data: { messages: [
+      { id: "1", type: "list_chats", from: "mobile", senderDeviceId: "phone", data: { type: "list_chats", id: "a", deadline, source: "cli" } },
+      { id: "2", type: "list_chats", from: "mobile", senderDeviceId: "phone", data: { type: "list_chats", id: "b", deadline } },
+    ] } }],
+  });
+  const forwarded: any[] = [];
+  relay.client.setOnMessage((m) => forwarded.push(JSON.parse(m)));
+  try {
+    await relay.client.connectToSessionById("CLITAG");
+    await (relay.client as any).pollMessages();
+    assert.deepEqual(forwarded.map((m) => [m.id, m.source, m.backend]), [["a", "relay", "cli"], ["b", "relay", undefined]]);
+  } finally { await relay.close(); }
+});

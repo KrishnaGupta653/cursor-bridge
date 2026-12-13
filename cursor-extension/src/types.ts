@@ -46,8 +46,13 @@ export interface CommandMessage {
   path?: string;
   model?: string;
   mode?: string;
-  /** "cli": a chat command for Cursor CLI chats rather than the Agents window. */
+  /** Where the command came from ("local", "relay", ...), stamped by the transport that received it. */
   source?: string;
+  /**
+   * "cli": a chat command for Cursor CLI chats rather than the Agents window. The app sends this as
+   * `source: "cli"`; the transport keeps it here before stamping its own `source`.
+   */
+  backend?: string;
   /** approve_action/reject_action: the user confirmed this exact request. */
   confirmed?: boolean;
 }

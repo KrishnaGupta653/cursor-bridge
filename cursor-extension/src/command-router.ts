@@ -35,7 +35,7 @@ export interface SidebarSnapshot {
 }
 
 const SIDEBAR_SNAPSHOT_ROWS = 300;
-/** Chat commands that a `source: "cli"` tag sends to Cursor CLI chats instead of the Agents window. */
+/** Chat commands that `backend: "cli"` (the app's `source: "cli"` tag) sends to Cursor CLI chats instead of the Agents window. */
 const CLI_CHAT_COMMANDS = new Set([
   "list_chats", "get_chat", "watch_chat", "unwatch_chat", "watch_chats", "agent_prompt", "agent_stop", "get_file_diff",
   "list_models", "set_model", "set_mode",
@@ -155,7 +155,7 @@ export class CommandRouter {
       }
       let result: CommandResult | null = null;
 
-      if (command.source === "cli" && CLI_CHAT_COMMANDS.has(command.type)) {
+      if (command.backend === "cli" && CLI_CHAT_COMMANDS.has(command.type)) {
         result = await this.handleCliChat(command);
       } else switch (command.type) {
         case "insert_text":

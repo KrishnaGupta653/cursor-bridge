@@ -197,6 +197,8 @@ export class WebSocketServer {
           delete parsed.senderDeviceId;
           delete parsed.relaySessionId;
           parsed.clientId = clientId;
+          // The app's CLI tab marks its commands `source: "cli"`; keep that before stamping the transport.
+          parsed.backend = parsed.source === "cli" ? "cli" : undefined;
           parsed.source = "local";
           for (const handler of this.messageHandlers) {
             try { handler(JSON.stringify(parsed)); }

@@ -444,6 +444,8 @@ export class RelayClient {
             }
             payload.clientId = `relay:${this.sessionId}:${msg.senderDeviceId || "unknown"}`;
             payload.senderDeviceId = msg.senderDeviceId;
+            // The app's CLI tab marks its commands `source: "cli"`; keep that before stamping the transport.
+            payload.backend = payload.source === "cli" ? "cli" : undefined;
             payload.source = "relay";
             this.onMessageCallback(JSON.stringify(payload));
             this.log(`✅ onMessageCallback completed`);
