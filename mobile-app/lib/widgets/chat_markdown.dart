@@ -59,11 +59,8 @@ class ChatMarkdown extends StatelessWidget {
         backgroundColor: _codeBg,
         color: const Color(0xFFE2E8F0),
       ),
-      codeblockDecoration: BoxDecoration(
-        color: _codeBg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Cr.border),
-      ),
+      // CodeBlock draws its own box; the package's would wrap it in a second one.
+      codeblockDecoration: const BoxDecoration(),
       codeblockPadding: EdgeInsets.zero,
       blockquote: base.copyWith(color: Cr.textSecondary),
       blockquoteDecoration: const BoxDecoration(

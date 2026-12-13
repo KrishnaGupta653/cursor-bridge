@@ -94,6 +94,8 @@ class _AgentChatPaneState extends State<AgentChatPane> {
     super.initState();
     _scroll.addListener(_onScroll);
     store.addListener(_onStore);
+    // The chat may have loaded before this view was built: start at its latest message too.
+    _onStore();
   }
 
   @override
@@ -136,9 +138,14 @@ class _AgentChatPaneState extends State<AgentChatPane> {
     }
     if (count == _lastCount && tail == _lastTail) return;
     final grew = count > _lastCount;
+    final filled = _lastCount == 0 && count > 0;
     _lastCount = count;
     _lastTail = tail;
-    if (_stickToBottom) {
+    if (filled) {
+      // A chat that just loaded opens at its latest message, without an animation.
+      _stickToBottom = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToEnd());
+    } else if (_stickToBottom) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToEnd());
     } else if (grew && mounted) {
       setState(() => _pendingNew++);
@@ -157,14 +164,22 @@ class _AgentChatPaneState extends State<AgentChatPane> {
     }
   }
 
-  void _jumpToEnd() {
-    if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+  /// The list builds lazily, so its end is only an estimate until the last items are laid out:
+  /// keep jumping for a few frames (also covers a list that isn't built yet, e.g. while loading).
+  void _jumpToEnd([int frames = 8]) {
+    if (!mounted || !_stickToBottom) return;
+    if (_scroll.hasClients) {
+      final pos = _scroll.position;
+      if (pos.pixels < pos.maxScrollExtent) _scroll.jumpTo(pos.maxScrollExtent);
+    }
+    if (frames > 0) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToEnd(frames - 1));
   }
 
   void _scrollToEnd() {
     if (!_scroll.hasClients) return;
-    _scroll.animateTo(_scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    _scroll
+        .animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut)
+        .then((_) => _jumpToEnd(2));
     if (_pendingNew != 0) setState(() => _pendingNew = 0);
   }
 
@@ -819,10 +834,13 @@ class _Composer extends StatelessWidget {
 
   Future<void> _pickModel(BuildContext context) async {
     if (store.models.isEmpty) store.loadModels();
+    var query = '';
     final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Cr.surface,
-      builder: (context) => ListenableBuilder(
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+      builder: (context) => StatefulBuilder(builder: (context, setSheet) => ListenableBuilder(
         listenable: store,
         builder: (context, _) {
           final current = store.liveComposer?.model ?? '';
@@ -840,6 +858,10 @@ class _Composer extends StatelessWidget {
               ),
             );
           }
+          // The CLI offers a couple of hundred models: past a short list, filter by name.
+          final searchable = store.models.length > 12;
+          final q = query.toLowerCase();
+          final shown = q.isEmpty ? store.models : store.models.where((m) => m.toLowerCase().contains(q)).toList();
           return SafeArea(
             child: ListView(
               shrinkWrap: true,
@@ -848,7 +870,22 @@ class _Composer extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
                   child: Text('Model', style: TextStyle(color: Cr.textFaint, fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
-                for (final m in store.models)
+                if (searchable)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                    child: TextField(
+                      autofocus: false,
+                      decoration: const InputDecoration(
+                          isDense: true, prefixIcon: Icon(Icons.search_rounded, size: 18), hintText: 'Search models'),
+                      onChanged: (v) => setSheet(() => query = v.trim()),
+                    ),
+                  ),
+                if (shown.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No model matches.', style: TextStyle(color: Cr.textSecondary)),
+                  ),
+                for (final m in shown)
                   ListTile(
                     dense: true,
                     title: Text(m),
@@ -861,7 +898,7 @@ class _Composer extends StatelessWidget {
             ),
           );
         },
-      ),
+      )),
     );
     if (picked != null) await store.setModel(picked);
   }
@@ -923,22 +960,29 @@ class _Composer extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(8, 0, 6, 6),
                     child: Row(
                       children: [
-                        if (composer?.canMode ?? true)
-                          _ModeChip(
-                            mode: composer?.mode ?? 'Agent',
-                            enabled: canAct && !running,
-                            onPick: store.setMode,
+                        // The chips get all the room left of the send button; the model name shortens last.
+                        Expanded(
+                          child: Row(
+                            children: [
+                              if (composer?.canMode ?? true)
+                                _ModeChip(
+                                  mode: composer?.mode ?? 'Agent',
+                                  enabled: canAct && !running,
+                                  onPick: store.setMode,
+                                ),
+                              const SizedBox(width: 6),
+                              if (composer?.canModel ?? true)
+                                Flexible(
+                                  child: _Chip(
+                                    icon: Icons.auto_awesome_outlined,
+                                    label: composer?.model.isNotEmpty == true ? composer!.model : 'Model',
+                                    onTap: canAct && !running ? () => _pickModel(context) : null,
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
                         const SizedBox(width: 6),
-                        if (composer?.canModel ?? true)
-                          Flexible(
-                            child: _Chip(
-                              icon: Icons.auto_awesome_outlined,
-                              label: composer?.model.isNotEmpty == true ? composer!.model : 'Model',
-                              onTap: canAct && !running ? () => _pickModel(context) : null,
-                            ),
-                          ),
-                        const Spacer(),
                         if (running)
                           IconButton.filled(
                             tooltip: 'Stop',

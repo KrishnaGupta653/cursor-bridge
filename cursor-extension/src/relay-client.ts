@@ -153,6 +153,10 @@ export class RelayClient {
   private readonly IDLE_POLL_INTERVAL = 25_000;
   private readonly ACTIVE_WINDOW_MS = 3 * 60 * 1000;
   private readonly POLL_HEARTBEAT_INTERVAL = 30000; // Log a polling heartbeat every 30s
+  /** A poll waits this long on the relay for a phone message (relays without long polling ignore it). */
+  private readonly POLL_WAIT_S = 20;
+  /** The last poll was held by the relay until something arrived, so the next one can start at once. */
+  private relayLongPolls = false;
 
   constructor(relayServerUrl: string, outputChannel: vscode.OutputChannel, private secrets?: vscode.SecretStorage) {
     this.relayServerUrl = relayServerUrl;
@@ -338,12 +342,13 @@ export class RelayClient {
     };
     schedule();
     this.log(
-      "⏱️ Polling started (every 2s while the phone is active, every 25s when idle)"
+      "⏱️ Polling started (the relay answers as soon as the phone sends; older relays: every 2s while active, 25s idle)"
     );
   }
 
-  /** Fast for a few minutes after the last phone message, then slow. */
+  /** At once after a held poll; otherwise fast for a few minutes after the last phone message, then slow. */
   nextPollDelay(now: number = Date.now()): number {
+    if (this.relayLongPolls) return 0;
     return now - this.lastActivityAt < this.ACTIVE_WINDOW_MS ? this.POLL_INTERVAL : this.IDLE_POLL_INTERVAL;
   }
 
@@ -351,6 +356,7 @@ export class RelayClient {
    * Poll messages from relay server; when no session, try connect to targetSessionId
    */
   private async pollMessages(): Promise<void> {
+    this.relayLongPolls = false;
     // If no session, try to connect to targetSessionId (only the entered session ID)
     if (!this.sessionId) {
       if (this.pcInUse || !this.targetSessionId) return;
@@ -384,8 +390,9 @@ export class RelayClient {
 
       const pollUrl = `${this.relayServerUrl}/api/poll?sessionId=${
         this.sessionId
-      }&deviceType=pc&deviceId=${encodeURIComponent(this.deviceId)}`;
-      const data = await this.httpRequest(pollUrl);
+      }&deviceType=pc&deviceId=${encodeURIComponent(this.deviceId)}&wait=${this.POLL_WAIT_S}`;
+      const data = await this.httpRequest(pollUrl, "GET", undefined, (this.POLL_WAIT_S + 15) * 1000);
+      this.relayLongPolls = data?.success === true && data.data?.longPoll === true;
 
       if (!data) {
         this.logError("⚠️ Poll returned null/undefined data");
@@ -723,7 +730,8 @@ export class RelayClient {
   private async httpRequestWithStatus(
     url: string,
     method: "GET" | "POST" = "GET",
-    body?: any
+    body?: any,
+    timeoutMs = 15_000
   ): Promise<{ statusCode: number; body: any }> {
     return new Promise((resolve, reject) => {
       const urlObj = new URL(url);
@@ -767,7 +775,7 @@ export class RelayClient {
         });
       });
 
-      req.setTimeout(15_000, () => req.destroy(new Error("Relay request timeout")));
+      req.setTimeout(timeoutMs, () => req.destroy(new Error("Relay request timeout")));
       req.on("error", (error) => {
         this.logError("Request error", error);
         resolve({ statusCode: 0, body: null });
@@ -783,8 +791,8 @@ export class RelayClient {
   /**
    * HTTP request helper (using Node.js http/https modules)
    */
-  private async httpRequest(url: string, method: "GET" | "POST" = "GET", body?: any): Promise<any> {
-    const result = await this.httpRequestWithStatus(url, method, body);
+  private async httpRequest(url: string, method: "GET" | "POST" = "GET", body?: any, timeoutMs?: number): Promise<any> {
+    const result = await this.httpRequestWithStatus(url, method, body, timeoutMs);
     if (result.statusCode >= 200 && result.statusCode < 300) return result.body;
     // Only a refused login needs a new one; anything else is retried by the next poll as is.
     if (result.statusCode === 401) {

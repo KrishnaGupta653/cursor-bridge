@@ -12,6 +12,7 @@ export {
   leaveSession,
   sendMessage,
   receiveMessages,
+  receiveOrWait,
   deleteSession,
   appendCommandEvent,
 } from "./redis.js";

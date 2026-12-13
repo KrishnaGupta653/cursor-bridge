@@ -61,8 +61,8 @@ const REPLY_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_WATCHES = 50;
 /** Relay clients cannot signal a disconnect, so a watch lapses unless the app renews it. */
 const WATCH_TTL_MS = 10 * 60 * 1000;
-/** Each relay push costs a function call and several Redis commands; coalesce transcript growth. */
-const RELAY_DELTA_MS = 4000;
+/** Each relay push costs a function call and several Redis commands; coalesce transcript growth (as CLI chats do). */
+const RELAY_DELTA_MS = 1500;
 const MAX_REPLIES_PER_SUBSCRIBER = 4;
 
 function key(s: Subscriber): string {

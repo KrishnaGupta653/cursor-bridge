@@ -376,7 +376,7 @@ Turn on `cursorRemote.reusablePairingCode` to use one pairing code for the whole
 | Pairing codes | Single use, expire after 5 minutes (with the reusable code on, up to 3 devices per session). A failed join does not use up the code |
 | Credentials | 256-bit capability tokens, stored only as hashes on the relay |
 | Messages | Expire after 5 minutes; replies go only to the phone that asked |
-| Mac liveness | Refreshed on every extension poll (every 2 seconds while a phone is active, 25 seconds when idle). If there is no poll for more than 2 minutes, phones cannot join |
+| Mac liveness | Refreshed on every extension poll (polls wait up to 20 seconds for a message, so messages arrive as soon as they are sent). If there is no poll for more than 2 minutes, phones cannot join |
 | Phones | Phones that stop polling for about 2 minutes are removed from the session |
 | Cursor restart | One window reconnects to the last session automatically. Running a relay command in another window tells you a different window is already connected |
 

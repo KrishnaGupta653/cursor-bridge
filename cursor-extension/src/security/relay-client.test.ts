@@ -187,13 +187,13 @@ test("a taken session ID is swapped for a fresh one, and a new session revokes t
 
 /** A fake relay: `routes` answers per path; everything else succeeds with a v2 credential. */
 async function fakeRelay(routes: Record<string, (body: any) => Promise<[number, any]> | [number, any]> = {}) {
-  const requests: Array<{ path: string; body: any }> = [];
+  const requests: Array<{ path: string; body: any; url: string }> = [];
   const server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};
     const path = req.url!.split("?")[0];
-    requests.push({ path, body });
+    requests.push({ path, body, url: req.url! });
     const [status, reply] = routes[path] ? await routes[path](body)
       : [path === "/api/session" ? 201 : 200, { success: true, protocolVersion: 2, data: { token: "t".repeat(43), sessionId: body.sessionId, messages: [] } }];
     res.setHeader("Content-Type", "application/json");
@@ -439,4 +439,23 @@ test("with no relay server the client refuses to connect, and switching relays d
     relay.client.stop();
     await relay.close();
   }
+});
+
+test("polls wait on the relay and go again at once when it long-polls; older relays keep the timed polls", async () => {
+  let longPoll: boolean | undefined = true;
+  const relay = await fakeRelay({
+    "/api/poll": () => [200, { success: true, data: { messages: [], ...(longPoll === undefined ? {} : { longPoll }) } }],
+  });
+  try {
+    await relay.client.connectToSessionById("LONGPL");
+    await (relay.client as any).pollMessages();
+    assert.match(relay.requests.filter((r) => r.path === "/api/poll")[0].url, /[?&]wait=20(&|$)/);
+    assert.equal(relay.client.nextPollDelay(), 0);
+    longPoll = undefined;
+    await (relay.client as any).pollMessages();
+    assert.equal(relay.client.nextPollDelay(), 2000, "an older relay answers at once, so the client waits between polls");
+    longPoll = false;
+    await (relay.client as any).pollMessages();
+    assert.equal(relay.client.nextPollDelay(), 2000, "a relay that could not wait is not polled in a loop");
+  } finally { await relay.close(); }
 });

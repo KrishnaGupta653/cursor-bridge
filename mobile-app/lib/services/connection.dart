@@ -206,6 +206,9 @@ class CursorConnection extends ChangeNotifier {
   static const idlePoll = Duration(seconds: 10);
   static const hiddenPoll = Duration(seconds: 30);
   static const activeWindow = Duration(minutes: 2);
+  /// A poll waits this long on the relay for a message, so replies arrive at once
+  /// (relays without long polling ignore it and answer straight away).
+  static const pollWait = Duration(seconds: 20);
   static const maxReconnectAttempts = 5;
 
   /// Local/Tunnel sockets can die without a close frame (Wi-Fi drop, Mac asleep); a ping that
@@ -739,10 +742,11 @@ class CursorConnection extends ChangeNotifier {
     try {
       final response = await http
           .get(
-            Uri.parse('$relayUrl/api/poll?sessionId=$session&deviceType=mobile&deviceId=$deviceId'),
+            Uri.parse('$relayUrl/api/poll?sessionId=$session&deviceType=mobile&deviceId=$deviceId'
+                '&wait=${pollWait.inSeconds}'),
             headers: relayHeaders(),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(pollWait + const Duration(seconds: 15));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final payload = data['success'] == true ? data['data'] : null;
@@ -754,7 +758,8 @@ class CursorConnection extends ChangeNotifier {
           }
         }
         _polling = false;
-        _schedulePoll(pollDelay);
+        // A relay that held the poll until something arrived can be asked again at once.
+        _schedulePoll(payload is Map && payload['longPoll'] == true ? Duration.zero : pollDelay);
         return;
       }
       _stopPolling();

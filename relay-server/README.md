@@ -31,6 +31,10 @@ There is no SSE stream, no PC server and no database other than Redis.
 - **Capability tokens** are 256-bit random values. Redis stores only their SHA-256 hashes.
 - **Messages expire after 5 minutes.** A reply addressed to one phone (`targetDeviceId`) goes only
   to that phone; other messages go to every phone that is still polling.
+- **Long polling.** Upstash's REST API has no blocking pops, so a poll that finds its queue empty
+  subscribes to the queue's wake channel and `/api/send` publishes there (`lib/long-poll.ts`). If
+  the subscription can't be held, the poll answers without `longPoll: true` and clients fall back
+  to timed polls.
 - **Liveness comes from polling.** Every `GET /api/poll` refreshes the device's last-seen time. The
   Mac counts as connected for 2 minutes after its last poll; a phone that has not polled for about
   2 minutes stops receiving messages and is pruned from the session.
@@ -48,7 +52,7 @@ There is no SSE stream, no PC server and no database other than Redis.
 | `/api/connect` | POST | Mac reconnects with its token; phone joins with a pairing code |
 | `/api/pair` | POST | Mac creates a pairing code |
 | `/api/send` | POST | Queue a message |
-| `/api/poll` | GET | Fetch queued messages and mark this device as seen |
+| `/api/poll` | GET | Fetch queued messages and mark this device as seen. `wait=<seconds>` (up to 25) holds an empty poll until a message arrives |
 | `/api/disconnect` | POST | Revoke this device (from the Mac: the whole session) |
 | `/api/health` | GET | Returns `{ "status": "healthy" }` and nothing else |
 | `/api/store` | GET | Storage label (always Upstash Redis) |

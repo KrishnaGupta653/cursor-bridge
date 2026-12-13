@@ -153,7 +153,7 @@ Authenticated calls send `Authorization: Bearer <capability token>`.
 | `POST /api/connect` | Mac with token, or phone with pairing code | Reconnect, or join with `{ sessionId, deviceId, deviceType: "mobile", pairingCode }`. A phone can join only while the Mac is polling. |
 | `POST /api/pair` | Mac | Create a pairing code: single use for 5 minutes, or with `{ "reusable": true }` the session's reusable code (see below). |
 | `POST /api/send` | both | Queue `{ sessionId, deviceId, deviceType, type, data }`. Bodies over 256 KB from a phone (4 MB from the Mac) get `413`. |
-| `GET /api/poll` | both | Fetch queued messages. Each poll also marks the device as seen. |
+| `GET /api/poll` | both | Fetch queued messages. Each poll also marks the device as seen. With `wait=<seconds>` (up to 25) an empty queue is held until a message arrives or the wait runs out; the answer then carries `longPoll: true`, meaning poll again at once. Without it (an older relay, or one that could not wait) poll on a timer. |
 | `POST /api/disconnect` | both | Revoke this device's token. From the Mac it ends the session for everyone. |
 | `GET /api/session` | both | Session record. |
 | `GET /api/health` | anyone | `{ "status": "healthy" }` only. |
@@ -167,8 +167,9 @@ Rules the relay enforces:
   A failed join (e.g. `409 PC_MUST_CONNECT_FIRST`) does not use up the code.
 - Queued messages expire after 5 minutes. A reply with `targetDeviceId` goes only to that phone.
 - A phone that has not polled for about 2 minutes stops receiving messages and is pruned.
-- The Mac counts as connected while it keeps polling (the extension polls every 2 s while a phone
-  is active and every 25 s when idle; the relay allows 2 minutes).
+- The Mac counts as connected while it keeps polling (the extension and app hold 20 s polls, so a
+  message arrives as soon as it is sent; against an older relay the extension polls every 2 s
+  while a phone is active and every 25 s when idle; the relay allows 2 minutes).
 - Failed authentication is rate-limited per client IP.
 
 ### Pairing codes

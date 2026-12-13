@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/connection_models.dart';
@@ -253,6 +254,16 @@ class _ModePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Browsers can't open plain ws:// connections, so Local is offered only in the installed app.
+    if (kIsWeb) {
+      return Row(
+        children: [
+          Expanded(child: _relay()),
+          const SizedBox(width: 10),
+          Expanded(child: _tunnel()),
+        ],
+      );
+    }
     return Column(
       children: [
         Row(
@@ -268,31 +279,33 @@ class _ModePicker extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Expanded(
-              child: _ModeCard(
-                selected: value == ConnectionType.tunnel,
-                icon: Icons.cloud_outlined,
-                title: 'Tunnel',
-                subtitle: 'Anywhere',
-                enabled: enabled,
-                onTap: () => onChanged(ConnectionType.tunnel),
-              ),
-            ),
+            Expanded(child: _tunnel()),
           ],
         ),
         const SizedBox(height: 10),
-        _ModeCard(
-          selected: value == ConnectionType.relay,
-          icon: Icons.public_rounded,
-          title: 'Relay',
-          subtitle: 'Session ID · needs unblocked relay host',
-          enabled: enabled,
-          onTap: () => onChanged(ConnectionType.relay),
-          wide: true,
-        ),
+        _relay(wide: true),
       ],
     );
   }
+
+  Widget _tunnel() => _ModeCard(
+        selected: value == ConnectionType.tunnel,
+        icon: Icons.cloud_outlined,
+        title: 'Tunnel',
+        subtitle: 'Anywhere',
+        enabled: enabled,
+        onTap: () => onChanged(ConnectionType.tunnel),
+      );
+
+  Widget _relay({bool wide = false}) => _ModeCard(
+        selected: value == ConnectionType.relay,
+        icon: Icons.public_rounded,
+        title: 'Relay',
+        subtitle: wide ? 'Session ID · works from any network' : 'Any network',
+        enabled: enabled,
+        onTap: () => onChanged(ConnectionType.relay),
+        wide: wide,
+      );
 }
 
 class _ModeCard extends StatelessWidget {

@@ -7,6 +7,7 @@ import {
   TTL,
   CommandEvent,
 } from "./types.js";
+import { longPoll, waitForWake, wakeChannel } from "./long-poll.js";
 
 /**
  * Upstash's own variable names, or the KV_REST_API_* names that Vercel's Upstash integration adds.
@@ -186,6 +187,7 @@ export async function sendMessage(
       redis.lpush(queueKey, payload),
       redis.ltrim(queueKey, 0, MAX_QUEUE_LENGTH - 1),
       redis.expire(queueKey, TTL.message),
+      redis.publish(wakeChannel(queueKey), "1"),
     ]),
     ...(toMobile
       ? [redis.zremrangebyscore(REDIS_KEYS.sessionMobiles(sessionId), "-inf", `(${Date.now() - MOBILE_STALE_MS}`)]
@@ -209,6 +211,26 @@ export async function receiveMessages(
   const batch = await getRedis().rpop<unknown[]>(queueKey, Math.max(1, limit));
   if (!Array.isArray(batch)) return [];
   return batch.map((data) => (typeof data === "string" ? JSON.parse(data) : data)) as RelayMessage[];
+}
+
+/** Like receiveMessages, but an empty queue waits up to [waitMs] for a send (see long-poll.ts). */
+export async function receiveOrWait(
+  sessionId: string,
+  deviceType: DeviceType,
+  limit: number,
+  deviceId: string,
+  waitMs: number,
+  signal?: AbortSignal
+): Promise<{ messages: RelayMessage[]; longPoll: boolean }> {
+  const config = redisConfig();
+  const queueKey = deviceType === "mobile"
+    ? REDIS_KEYS.messagesForDevice(sessionId, deviceId)
+    : REDIS_KEYS.messagesMobile2PC(sessionId);
+  return longPoll(
+    () => receiveMessages(sessionId, deviceType, limit, deviceId),
+    config ? waitMs : 0,
+    (onSubscribed) => waitForWake({ ...config!, channel: wakeChannel(queueKey), waitMs, onSubscribed, signal })
+  );
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {

@@ -469,6 +469,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           decoration: const InputDecoration(
             labelText: 'Pairing code',
             helperText: 'Run Cursor Remote: Pair Client in Cursor first.',
+            helperMaxLines: 2,
           ),
           onChanged: (value) => secret = value.trim(),
         ),
@@ -1821,7 +1822,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final connectionTypeStr = prefs.getString('connection_type');
       if (connectionTypeStr != null && !_restoringLogin && !_confirmingRelay && _launchSessionId == null) {
         setState(() {
-          _connectionType = connectionTypeStr == 'local'
+          // Browsers can't use Local (plain ws://), so a saved Local choice opens Relay there.
+          _connectionType = connectionTypeStr == 'local' && !kIsWeb
               ? ConnectionType.local
               : connectionTypeStr == 'tunnel'
                   ? ConnectionType.tunnel
@@ -2268,11 +2270,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _stopReconnect();
         _connect();
       },
-      onUseLocal: () {
+      onUseLocal: kIsWeb ? null : () {
         setState(() => _connectionType = ConnectionType.local);
       },
     );
   }
+
+  Widget _modeSwitch({bool compact = false}) => CrModeSwitch(
+        value: _selectedAgentBackend,
+        compact: compact,
+        onChanged: (v) {
+          setState(() => _selectedAgentBackend = v);
+          if (v == 'cdp') _refreshAgents();
+          if (v == 'cli') _refreshCli();
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -2282,24 +2294,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       appBar: AppBar(
         toolbarHeight: 56,
         titleSpacing: 16,
-        title: const CrBrandMark(),
+        title: _isConnected && narrow ? _modeSwitch(compact: true) : const CrBrandMark(),
         actions: [
           if (_isConnected) ...[
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: CrModeSwitch(
-                value: _selectedAgentBackend,
-                compact: narrow,
-                onChanged: (v) {
-                  setState(() => _selectedAgentBackend = v);
-                  if (v == 'cdp') _refreshAgents();
-                  if (v == 'cli') _refreshCli();
-                },
-              ),
-            ),
+            if (!narrow)
+              Padding(padding: const EdgeInsets.only(right: 8), child: _modeSwitch()),
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: CrStatusChip(
+                dotOnly: narrow,
                 ok: _isConnected,
                 busy: _isWaitingForResponse || _isConnecting || _isReconnecting,
                 label: _isWaitingForResponse

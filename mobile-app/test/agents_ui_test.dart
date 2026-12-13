@@ -279,6 +279,28 @@ void main() {
     await finish(tester, store);
   });
 
+  testWidgets('a long chat opens at its latest message once it loads', (tester) async {
+    final (store, _) = fakeStore();
+    await pumpShell(tester, store, size: const Size(1200, 800));
+    await tester.tap(find.text('Add search'));
+    await tester.pump();
+    store.applyInbound({
+      'type': 'chat', 'chatId': chatB, 'total': 60, 'hasOlder': true,
+      'items': [for (var i = 0; i < 60; i++) item(i, i.isEven ? 'user' : 'assistant', 'message $i\n\n${'line ' * 40}')],
+    });
+    await settle(tester);
+    expect(find.text('Load older'), findsNothing, reason: 'the top of the page is far above');
+    expect(find.textContaining('message 59'), findsOneWidget);
+
+    // Built again with the chat already loaded (e.g. switching back to this tab).
+    await tester.pumpWidget(const SizedBox());
+    await pumpShell(tester, store, size: const Size(1200, 800));
+    await settle(tester);
+    expect(find.text('Load older'), findsNothing);
+    expect(find.textContaining('message 59'), findsOneWidget);
+    await finish(tester, store);
+  });
+
   testWidgets('work groups expand to edits and commands', (tester) async {
     final (store, _) = fakeStore();
     await pumpShell(tester, store, size: const Size(1200, 800));

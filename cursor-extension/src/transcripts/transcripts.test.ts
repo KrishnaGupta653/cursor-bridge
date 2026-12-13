@@ -264,14 +264,15 @@ test("relay deltas are coalesced and a pending approval only reaches watchers of
     mtime++;
     await watcher.tick(t0 + i * 1000);
   }
-  // Eight seconds of a growing transcript: at most one relay push every 4 s, every tick locally.
-  assert.equal(relayDeltas(), 2);
+  // Eight seconds of a growing transcript: at most one relay push every 1.5 s (so every other 1 s tick), every tick locally.
+  assert.equal(relayDeltas(), 4);
   assert.equal(sent.filter((p) => p.type === "chat_delta" && p.clientId === "local-1").length, 8);
   // Nothing is lost: the next allowed push carries everything since the last one.
+  // Pushes went at 1, 3, 5 and 7 s (8 items by then); the one at 9 s starts from there.
   await watcher.tick(t0 + 9000);
   const last = sent.filter((p) => p.type === "chat_delta" && p.clientId === "relay:S1").pop();
   assert.equal(last.total, total);
-  assert.equal(last.fromSeq, 5);
+  assert.equal(last.fromSeq, 7);
   watcher.dispose();
 });
 

@@ -716,131 +716,6 @@ export class CLIHandler {
   }
 
   /**
-   * Handle real-time streaming chunks.
-   * stream-json format: each delta is emitted as JSON
-   * - thinking: internal reasoning (not streamed)
-   * - assistant: actual response text (streamed)
-   * - result: final result (used when streaming completes)
-   */
-  private processStreamingChunk(buffer: string, clientId: string) {
-    // Chunk sending disabled: both local and relay use only the final chat_response
-    return;
-    try {
-      // In stream-json each line may be a JSON delta;
-      // split the buffer into lines and process each delta
-      const lines = buffer.split("\n").filter((line) => line.trim().length > 0);
-
-      let accumulatedText = this.lastStreamedText.get(clientId) || "";
-      let hasNewData = false;
-
-      for (const line of lines) {
-        try {
-          // Try to parse the JSON delta
-          const jsonData = JSON.parse(line.trim());
-
-          // Extract session_id (if present)
-          const extractedSessionId =
-            jsonData.session_id ||
-            jsonData.sessionId ||
-            jsonData.chatId ||
-            jsonData.chat_id;
-          if (extractedSessionId && clientId) {
-            this.clientSessions.set(clientId, extractedSessionId);
-          }
-
-          // Handle by type
-          const messageType = jsonData.type;
-
-          if (messageType === "assistant") {
-            // assistant: extract the response text
-            const message = jsonData.message;
-            if (message && message.content && Array.isArray(message.content)) {
-              for (const content of message.content) {
-                if (content.type === "text" && content.text) {
-                  const text = content.text;
-                  // Compare with the previous text and append only the new part
-                  if (
-                    text.length > accumulatedText.length &&
-                    text.startsWith(accumulatedText)
-                  ) {
-                    // New text starts with the previous text (the usual case)
-                    accumulatedText = text;
-                    hasNewData = true;
-                  } else if (
-                    accumulatedText.length > 0 &&
-                    text.startsWith(accumulatedText) &&
-                    text.length >= accumulatedText.length
-                  ) {
-                    // Starts with the previous text but is the same length or longer
-                    accumulatedText = text;
-                    hasNewData = true;
-                  } else if (text !== accumulatedText && text.length > 0) {
-                    // Text changed completely, or this is the first chunk
-                    accumulatedText = text;
-                    hasNewData = true;
-                  }
-                }
-              }
-            }
-          } else if (messageType === "result" && jsonData.result) {
-            // result: final result (replace with the full text)
-            const resultText = jsonData.result;
-            if (typeof resultText === "string" && resultText.length > 0) {
-              accumulatedText = resultText;
-              hasNewData = true;
-            }
-          }
-          // Ignore thinking (internal reasoning)
-          // and system/user types
-        } catch (parseError) {
-          // Ignore non-JSON lines (every stream-json line should be JSON);
-          // plain text output isn't supported for backward compat
-        }
-      }
-
-      // Send if there is new data
-      if (hasNewData && this.wsServer) {
-        const lastText = this.lastStreamedText.get(clientId) || "";
-
-        // Send when accumulatedText differs from lastText
-        if (accumulatedText !== lastText) {
-          const newText =
-            accumulatedText.length > lastText.length
-              ? accumulatedText.substring(lastText.length)
-              : accumulatedText; // first chunk: send the full text
-
-          if (newText.length > 0 || accumulatedText.length > 0) {
-            const currentSessionId =
-              this.clientSessions.get(clientId) || undefined;
-
-            const chunkMessage = {
-              type: "chat_response_chunk",
-              text: newText.length > 0 ? newText : accumulatedText, // use the full text if newText is empty
-              fullText: accumulatedText,
-              timestamp: new Date().toISOString(),
-              source: "cli",
-              sessionId: currentSessionId || undefined,
-              clientId: clientId,
-              isReplace: newText.length === 0, // first chunk or full replacement
-            };
-
-            this.wsServer?.send(JSON.stringify(chunkMessage));
-            this.lastStreamedText.set(clientId, accumulatedText);
-            this.log(
-              `📤 Streaming chunk sent (${
-                newText.length > 0 ? newText.length : accumulatedText.length
-              } chars, total: ${accumulatedText.length})`
-            );
-          }
-        }
-      }
-    } catch (error) {
-      // On error, log and continue
-      this.logError("Error processing streaming chunk", error);
-    }
-  }
-
-  /**
    * Stop the running CLI process
    */
   async stopPrompt(): Promise<{ success: boolean }> {
@@ -852,9 +727,7 @@ export class CLIHandler {
         this.currentProcess = null;
         this.log("CLI process stopped");
         return { success: true };
-      } catch (error) {
-        const errorMsg =
-          error instanceof Error ? error.message : "Unknown error";
+      } catch {
         this.logError("Stopping CLI failed");
         return { success: false };
       }
@@ -959,7 +832,6 @@ export class CLIHandler {
       // Find the latest entry (same clientId with a user message and no response),
       // or one whose pending ID is being replaced with the real sessionId
       let lastEntry: ChatHistoryEntry | undefined = undefined;
-      let lastEntryIndex = -1;
 
       // Search backwards for the most recent entry
       for (let i = history.entries.length - 1; i >= 0; i--) {
@@ -981,7 +853,6 @@ export class CLIHandler {
               }, hasAgentMode: ${!!entry.agentMode}`
             );
             lastEntry = entry;
-            lastEntryIndex = i;
             break;
           }
           // Pending ID being replaced with the real sessionId
@@ -996,7 +867,6 @@ export class CLIHandler {
               }, hasAgentMode: ${!!entry.agentMode}`
             );
             lastEntry = entry;
-            lastEntryIndex = i;
             break;
           }
           // Same sessionId (updating an already complete entry)
@@ -1007,7 +877,6 @@ export class CLIHandler {
               }, hasAgentMode: ${!!entry.agentMode}`
             );
             lastEntry = entry;
-            lastEntryIndex = i;
             break;
           }
         }

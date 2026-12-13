@@ -1,7 +1,8 @@
 import { logUnexpected, withRelayAuth } from "../lib/relay-auth.js";
 import type { Principal } from "../lib/relay-security.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { receiveMessages, markSeen } from "../lib/store.js";
+import { receiveOrWait, markSeen } from "../lib/store.js";
+import { MAX_WAIT_MS } from "../lib/long-poll.js";
 import { ApiResponse, RelayMessage } from "../lib/types.js";
 
 async function handler(req: VercelRequest, res: VercelResponse, principal: Principal) {
@@ -39,17 +40,24 @@ async function handler(req: VercelRequest, res: VercelResponse, principal: Princ
     // Session, device and role come from the credential (authorize rejects mismatching query values).
     const { sessionId, deviceId, role, expiresAt } = principal;
     const maxLimit = Math.min(parseInt(req.query.limit as string) || 10, 50);
+    // `wait` (seconds): with an empty queue, answer when a message arrives or the wait runs out.
+    const waitMs = Math.min(Math.max(Number(req.query.wait) || 0, 0) * 1000, MAX_WAIT_MS);
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
     // Each poll refreshes this device's last-seen time (the Mac's liveness, a phone's delivery).
-    const [messages] = await Promise.all([
-      receiveMessages(sessionId, role, maxLimit, deviceId),
+    const [{ messages, longPoll }] = await Promise.all([
+      receiveOrWait(sessionId, role, maxLimit, deviceId, waitMs, gone.signal),
       markSeen(sessionId, deviceId, role, expiresAt),
     ]);
+    if (gone.signal.aborted) return;
 
-    const response: ApiResponse<{ messages: RelayMessage[]; count: number }> = {
+    // longPoll: this relay waits, so the client may poll again at once (older relays omit it).
+    const response: ApiResponse<{ messages: RelayMessage[]; count: number; longPoll: boolean }> = {
       success: true,
       data: {
         messages,
         count: messages.length,
+        longPoll,
       },
       timestamp: Date.now(),
     };

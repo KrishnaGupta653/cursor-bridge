@@ -7,7 +7,6 @@ import { CdpManager } from "./cdp/cdp-manager";
 
 export class CommandHandler {
   private outputChannel: vscode.OutputChannel | null = null;
-  private wsServer: WebSocketServer | null = null;
   private cliHandler: CLIHandler | null = null;
   private cdpManager: CdpManager | null = null;
 
@@ -17,7 +16,6 @@ export class CommandHandler {
     storageDir?: string
   ) {
     this.outputChannel = outputChannel || null;
-    this.wsServer = wsServer || null;
 
     // CLI handler always available as fallback
     const workspaceFolders = vscode.workspace.workspaceFolders;

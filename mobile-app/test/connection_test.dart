@@ -119,6 +119,31 @@ void main() {
     conn.dispose();
   });
 
+  testWidgets('polls wait on the relay and go again at once when it long-polls; otherwise they are timed', (tester) async {
+    final polls = <Uri>[];
+    var held = 3;
+    final client = MockClient((req) async {
+      if (req.url.path == '/api/poll') {
+        polls.add(req.url);
+        return http.Response(jsonEncode({'success': true, 'data': {'messages': [], if (held-- > 0) 'longPoll': true}}), 200);
+      }
+      return http.Response(jsonEncode({'success': true, 'protocolVersion': 2,
+        'data': {'deviceId': 'mobile-1', 'token': 'a' * 43, 'messages': []}}), 200);
+    });
+    final conn = CursorConnection(relayUrl: 'https://relay.test');
+    await http.runWithClient(() async {
+      await conn.connectRelay('ABC123', '123456');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(polls.length, 4, reason: 'three held polls, each followed at once by the next');
+      expect(polls.first.queryParameters['wait'], '20');
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(polls.length, 4, reason: 'an answer without longPoll (an older relay) waits for the timed poll');
+      await tester.pump(const Duration(seconds: 1));
+      expect(polls.length, 5);
+    }, () => client);
+    conn.dispose();
+  });
+
   group('relay connect errors', () {
     Future<CursorConnection> connectWith(int status, String errorCode, {bool firstOk = true, VoidCallback? onGaveUp}) async {
       var calls = 0;

@@ -6,12 +6,15 @@ class CrStatusChip extends StatelessWidget {
   final bool ok;
   final bool busy;
   final String label;
+  /// Just the dot (the label becomes its tooltip), for narrow app bars.
+  final bool dotOnly;
 
   const CrStatusChip({
     super.key,
     required this.ok,
     required this.label,
     this.busy = false,
+    this.dotOnly = false,
   });
 
   @override
@@ -21,8 +24,8 @@ class CrStatusChip extends StatelessWidget {
         : ok
             ? Cr.success
             : Cr.textFaint;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    final chip = Container(
+      padding: EdgeInsets.symmetric(horizontal: dotOnly ? 8 : 10, vertical: dotOnly ? 8 : 5),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(999),
@@ -46,26 +49,30 @@ class CrStatusChip extends StatelessWidget {
               height: 7,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-          const SizedBox(width: 7),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+          if (!dotOnly) ...[
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
+    return dotOnly ? Tooltip(message: label, child: Semantics(label: label, child: chip)) : chip;
   }
 }
 
-/// Primary mode switch: CLI Agent vs Existing Agent (Agents).
+/// Primary mode switch: Agents (Cursor's Agents window) vs CLI (Cursor CLI chats).
 class CrModeSwitch extends StatelessWidget {
   final String value; // cli | cdp
   final ValueChanged<String> onChanged;
+  /// Labels without icons, for phone-width app bars.
   final bool compact;
 
   const CrModeSwitch({
@@ -93,20 +100,20 @@ class CrModeSwitch extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon,
-                    size: 14,
-                    color: selected ? Cr.accent : Cr.textFaint),
                 if (!compact) ...[
+                  Icon(icon,
+                      size: 14,
+                      color: selected ? Cr.accent : Cr.textFaint),
                   const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? Cr.text : Cr.textSecondary,
-                    ),
-                  ),
                 ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? Cr.text : Cr.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),

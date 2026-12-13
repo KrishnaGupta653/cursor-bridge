@@ -282,7 +282,10 @@ void main() {
         await tester.pumpWidget(MyApp(savedLogin: login, relayUrl: 'https://relay.test'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Relay'), findsOneWidget);
+        // On a phone the connection chip is a dot (its label a tooltip) and the switch is labeled.
+        expect(find.byTooltip('Relay'), findsOneWidget);
+        expect(find.text('Agents'), findsOneWidget);
+        expect(find.text('CLI'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       }, () => relay);

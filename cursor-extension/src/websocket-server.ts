@@ -510,10 +510,4 @@ export class WebSocketServer {
   broadcast(message: string) {
     this.send(message);
   }
-
-  private sendToClient(ws: WebSocketClient, message: string) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(message);
-    }
-  }
 }
