@@ -251,6 +251,7 @@ Type `Cursor Remote` or `cursorRemote` in the settings search box.
 - **Cursor Remote: Enable Cdp** (`cursorRemote.enableCdp`) - allow session control (required to control the Agents window)
 - **Cursor Remote: Remote Actions** (`cursorRemote.remoteActions`) - `disabled` turns off opening chats/new chats, model and mode changes, stop, and approve/reject from the phone and Telegram
 - **Cursor Remote: Cli Approval** (`cursorRemote.cliApproval`) - how Cursor CLI chats prompted from the phone handle commands that need approval: `cli` (the CLI's own setting, default), `auto-review` or `run-everything`. The app shows the mode in effect but can't change it
+- **Cursor Remote: Remote Terminal** (`cursorRemote.remoteTerminal`) - lets the phone open terminals on this computer (off by default). Anyone with a paired phone can then run any command as you
 - **Cursor Remote: Relay Server Url** (`cursorRemote.relayServerUrl`) - your relay's https address; **Cursor Remote: Set Up** fills it in
 - **Cursor Remote: Allowed Web Socket Origins** (`cursorRemote.allowedWebSocketOrigins`) - browser origins allowed in local mode
 
@@ -474,6 +475,17 @@ vercel --prod
 3. **Change model/mode, stop**: use the menus at the top of the chat screen and in the input box
 4. **Approve/reject**: a card appears when the agent is waiting on a request. After a confirmation step, the decision applies only to that request
 5. Every remote action is recorded as an `[Audit]` line in Cursor's **Cursor Remote** output
+
+### Terminal tab
+
+The **Terminal** tab opens a login shell on the computer (`$SHELL -l`, in the folder open in Cursor), with colors, history and full-screen programs such as `vim`, `top` and `ssh`.
+
+1. On the computer, turn on **Cursor Remote: Remote Terminal** (`cursorRemote.remoteTerminal`). Until then the tab says it is off. Anyone with a paired phone can then run any command as you
+2. Open the **Terminal** tab. It rejoins a running terminal, or starts one
+3. Type on the phone's keyboard. The key row adds Esc, Tab, a sticky Ctrl (tap it, then a letter), Ctrl-C, arrows, Ctrl-D, Ctrl-Z, symbols and Paste
+4. **+** opens another terminal (up to 6); **×** ends one
+
+Terminals keep running when the phone disconnects or the app closes, and show their recent output when you come back. They end when the shell exits, you close them, or the editor window reloads. Over Wi-Fi or a tunnel each keystroke goes at once; over the relay, keystrokes and output are batched a few times a second to stay within its limits, so typing feels slower there.
 
 ---
 

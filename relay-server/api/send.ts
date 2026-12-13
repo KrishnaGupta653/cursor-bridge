@@ -37,6 +37,9 @@ function generateMessageId(): string {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 }
 
+/** Sent many times a minute while someone types in a terminal. */
+const FREQUENT_COMMANDS = new Set(["term_input", "term_resize"]);
+
 function extractCommandRaw(
   type: string,
   data: Record<string, unknown>
@@ -192,7 +195,7 @@ async function handler(req: VercelRequest, res: VercelResponse, principal: Princ
 
     // Claimed before it is audited or delivered, so a replay is neither logged nor run twice.
     if (principal.role === "mobile" && (commandEvent || policy.decision !== "deny") &&
-        !await relaySecurity.claimCommand(principal, data.id, data.deadline)) {
+        !await relaySecurity.claimCommand(principal, data.id, data.deadline, FREQUENT_COMMANDS.has(type))) {
       return res.status(409).json({ success: false, errorCode: "DUPLICATE_COMMAND", error: "Command already accepted", timestamp: Date.now() });
     }
 

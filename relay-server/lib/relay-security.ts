@@ -165,7 +165,12 @@ export class RelaySecurity {
     }
     await this.store.delete(`token:${principal.verifier}`);
   }
-  async claimCommand(principal: Principal, id: unknown, deadline: unknown): Promise<boolean> {
+  /**
+   * Accepts a command ID once. A [frequent] command (terminal keystrokes, many a minute) is
+   * remembered only until its deadline, after which a replay is refused as expired anyway, so it
+   * needs no daily budget: the rate limit bounds what is stored.
+   */
+  async claimCommand(principal: Principal, id: unknown, deadline: unknown, frequent = false): Promise<boolean> {
     if (typeof id !== "string" || !id || id.length > 128 || typeof deadline !== "number" ||
         !Number.isSafeInteger(deadline) || deadline <= this.now() || deadline > this.now() + 300_000) {
       throw new SecurityError(400, "INVALID_OR_EXPIRED_COMMAND");
@@ -175,6 +180,7 @@ export class RelaySecurity {
     const prefix = `command:${principal.epoch}:${hash(principal.deviceId)}`;
     const key = `${prefix}:${hash(id)}`;
     if (await this.store.get(key)) return false;
+    if (frequent) return this.store.put(key, { claimed: true }, Math.ceil((deadline - this.now()) / 1000) + 1);
     const ttl = Math.max(1, Math.ceil((state.expiresAt - this.now()) / 1000));
     if (await this.store.increment(`${prefix}:count`, ttl) > 4096) throw new SecurityError(429, "COMMAND_CAPACITY_EXCEEDED");
     return this.store.put(key, { claimed: true }, ttl);

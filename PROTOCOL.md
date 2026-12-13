@@ -124,6 +124,30 @@ Approval prompts can't be answered from the app for CLI runs. `cursorRemote.cliA
 computer only, decides: `cli` (default) leaves the CLI's own setting in charge, `auto-review` adds
 `--auto-review`, and `run-everything` adds `--force`.
 
+### Terminals
+
+Login shells on the computer, on a real terminal (the editor's own node-pty). They are off until
+`cursorRemote.remoteTerminal` is turned on, on the computer only; while off, `terminals` says why in
+`unavailable` and the other commands fail with that reason.
+
+- `term_list` answers `terminals`: `terminals` (`id`, `title`, `cwd`, `createdAt`, `cols`, `rows`) and
+  `unavailable` (null when terminals can be used). It also keeps the asking device attached to the
+  terminals it has open: attachments lapse after 3 minutes without one.
+- `term_open` (`cols`, `rows`, optional `terminalId`) starts `$SHELL -l` in the folder open in Cursor,
+  or attaches to the running `terminalId`, and answers `term_opened`: `terminalId`, `title`, `cwd` and
+  `data`, the terminal's recent output (up to 200,000 characters) to draw before anything new. At
+  most 6 terminals run at once.
+- `term_input` (`terminalId`, `data`: keystrokes, at most 64 KB) and `term_resize` (`terminalId`,
+  `cols`, `rows`) send no reply when they succeed.
+- `term_output` (`terminalId`, `data`) streams the shell's output to attached devices, one message at
+  a time per device and at least 400 ms apart over the relay (output in between is batched), so it
+  arrives in order and within the relay's rate limit.
+- `term_exit` (`terminalId`, `exitCode`, null when closed) is sent when the shell ends.
+- `term_close` (`terminalId`) ends the shell; `term_detach` stops sending this device its output.
+
+Terminals keep running while no device is attached, until they exit, are closed, or the editor
+window reloads. Opening and closing them is written to the `[Audit]` log.
+
 ### Remote actions
 
 `open_chat`, `new_chat`, `set_model` (`model`), `set_mode` (`mode`: Agent, Ask, Plan, Debug,
@@ -138,7 +162,7 @@ Multitask), `agent_stop`, `stop_prompt`, `approve_action`, `reject_action` and `
 
 ### Not allowed
 
-`execute_command`, terminal input, editor insertion, window-level `sessionId` prompts and any raw
+`execute_command`, `insert_text` into a terminal, editor insertion, window-level `sessionId` prompts and any raw
 CDP method are rejected with a `command_result` error.
 
 ## Relay API

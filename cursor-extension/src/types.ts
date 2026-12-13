@@ -55,6 +55,11 @@ export interface CommandMessage {
   backend?: string;
   /** approve_action/reject_action: the user confirmed this exact request. */
   confirmed?: boolean;
+  /** term_*: the terminal, its size, and keystrokes for term_input. */
+  terminalId?: string;
+  cols?: number;
+  rows?: number;
+  data?: string;
 }
 
 export interface CommandResult {
@@ -65,6 +70,8 @@ export interface CommandResult {
   error?: string;
   path?: string;
   data?: any;
+  /** Sends no command_result on success (keystrokes and resizes, which come many a second). */
+  quiet?: boolean;
 }
 
 export interface ChatResponseMessage {

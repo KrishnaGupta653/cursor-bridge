@@ -26,6 +26,10 @@ Only the latest release of the extension, relay and web app gets security fixes.
   the network.
 - **Remote actions** (send, stop, approve, reject) can be turned off with `cursorRemote.remoteActions`
   and are written to the `[Audit]` log. Approvals are bound to the exact request shown.
+- **Terminals** from the phone are off unless `cursorRemote.remoteTerminal` is turned on, on the
+  computer itself. When on, anyone holding a paired phone's credential can run any command as you,
+  so turn it on only if you need it, and log out phones you no longer use. Opening and closing a
+  terminal is written to the `[Audit]` log; keystrokes are not logged.
 - **Telegram** only answers the user and chat IDs in your settings file
   (`~/.config/cursor-remote/telegram.json`, readable only by you). Bot chats are not end-to-end
   encrypted: pairing messages are deleted when the code expires, and no shell access is offered.

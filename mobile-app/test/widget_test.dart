@@ -284,9 +284,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 600));
         // On a phone the connection chip is a dot (its label a tooltip) and the switch is labeled.
         expect(find.byTooltip('Relay'), findsOneWidget);
+        // The open tab is labeled; the others are icons named by tooltip.
         expect(find.text('Agents'), findsOneWidget);
-        expect(find.text('CLI'), findsOneWidget);
+        expect(find.byTooltip('CLI'), findsOneWidget);
+        expect(find.byTooltip('Terminal'), findsOneWidget);
         expect(tester.takeException(), isNull);
+        await tester.tap(find.byTooltip('Terminal'));
+        await tester.pump();
+        expect(find.text('Terminal'), findsWidgets);
+        expect(tester.takeException(), isNull, reason: 'the widest label still fits');
         await tester.pumpWidget(const SizedBox());
       }, () => relay);
     });

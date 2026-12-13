@@ -133,6 +133,11 @@
       "default": "cli",
       "markdownDescription": "How Cursor CLI chats run commands that need approval when prompted from a paired phone, which can't answer approval prompts. Only this computer can change it; the app shows the mode in effect."
     },
+    "cursorRemote.remoteTerminal": {
+      "type": "boolean",
+      "default": false,
+      "markdownDescription": "Let paired phones open terminals on this computer: login shells that run as you, with full access to your files. Anyone who has your pairing or relay session can then run any command here. Only this computer can turn it on."
+    },
     "cursorRemote.remoteActions": {
           "type": "string",
           "enum": [
@@ -282,7 +287,7 @@
     "vscode:prepublish": "npm run compile && npx esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "test": "npm run compile && node --test out/cdp/*.test.js out/security/*.test.js out/transcripts/*.test.js"
+    "test": "npm run compile && node --test out/cdp/*.test.js out/security/*.test.js out/transcripts/*.test.js out/terminal/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

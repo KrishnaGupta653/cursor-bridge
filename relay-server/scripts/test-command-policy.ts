@@ -25,6 +25,10 @@ const cases = [
   { messageType: "chat_statuses" },
   { messageType: "chat_action", data: { chatId: CHAT, action: "delete" } },
   { messageType: "chat_action", data: { action: "pin" } },
+  { messageType: "term_input", data: { data: "ls\r" } },
+  { messageType: "term_input", data: { terminalId: "t1" } },
+  { messageType: "term_close", data: { terminalId: "; rm" } },
+  { messageType: "term_output" },
 ];
 for (const input of cases) assert.equal(evaluateCommandPolicy(input).decision, "deny");
 for (const input of [
@@ -48,6 +52,11 @@ for (const input of [
   { messageType: "approve_action", data: { chatId: CHAT, requestId: "req-abc123", confirmed: true } },
   { messageType: "reject_action", data: { chatId: CHAT, requestId: "req-abc123", confirmed: true } },
   { messageType: "stop_prompt", data: { type: "stop_prompt", id: "c1" } },
+  { messageType: "term_list" },
+  { messageType: "term_open", data: { cols: 80, rows: 24 } },
+  { messageType: "term_input", data: { terminalId: "t1", data: "ls\r" } },
+  { messageType: "term_resize", data: { terminalId: "t1", cols: 40, rows: 20 } },
+  { messageType: "term_output", deviceType: "pc" },
 ]) assert.equal(evaluateCommandPolicy(input).decision, "allow");
 assert.equal(evaluateCommandPolicy({ messageType: "stop_prompt", data: { type: "execute_command" } }).decision, "deny");
-console.log("PASS: 23 denied capability/alias cases and 20 allowed typed messages");
+console.log("PASS: 27 denied capability/alias cases and 25 allowed typed messages");

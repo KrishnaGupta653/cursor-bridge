@@ -13,6 +13,7 @@ import { TranscriptIndex } from "./transcripts/transcript-index";
 import { WorkspaceDiff, diffFromSnippets } from "./transcripts/workspace-diff";
 import { editSnippets } from "./transcripts/transcript-index";
 import { CliChatService } from "./cli-chat-service";
+import { TerminalService } from "./terminal/terminal-service";
 
 export interface ChatServices {
   index: TranscriptIndex;
@@ -41,6 +42,8 @@ const CLI_CHAT_COMMANDS = new Set([
   "list_models", "set_model", "set_mode",
 ]);
 
+const TERMINAL_COMMANDS = new Set(["term_list", "term_open", "term_input", "term_resize", "term_detach", "term_close"]);
+
 export const SESSION_CONTROL_OFF =
   "Session control is off on your Mac. In Cursor, run “Cursor Remote: Restart Cursor with Session Control”, then try again.";
 export const SESSION_CONTROL_REFUSED =
@@ -61,6 +64,7 @@ export class CommandRouter {
   private outputChannel: vscode.OutputChannel;
   private chat: ChatServices | null = null;
   private cliChats: CliChatService | null = null;
+  private terminals: TerminalService | null = null;
 
   setChatServices(services: ChatServices | null): void {
     this.chat = services;
@@ -68,6 +72,10 @@ export class CommandRouter {
 
   setCliChats(service: CliChatService | null): void {
     this.cliChats = service;
+  }
+
+  setTerminals(service: TerminalService | null): void {
+    this.terminals = service;
   }
 
   private audit(command: CommandMessage, ok: boolean, detail = ""): void {
@@ -155,7 +163,9 @@ export class CommandRouter {
       }
       let result: CommandResult | null = null;
 
-      if (command.backend === "cli" && CLI_CHAT_COMMANDS.has(command.type)) {
+      if (TERMINAL_COMMANDS.has(command.type)) {
+        result = this.handleTerminal(command);
+      } else if (command.backend === "cli" && CLI_CHAT_COMMANDS.has(command.type)) {
         result = await this.handleCliChat(command);
       } else switch (command.type) {
         case "insert_text":
@@ -275,8 +285,9 @@ export class CommandRouter {
           return;
       }
 
+      if (result?.success && result.quiet) return;
       // Propagate result.success to the response's success
-      const { success: resultSuccess = true, ...resultWithoutSuccess } =
+      const { success: resultSuccess = true, quiet: _quiet, ...resultWithoutSuccess } =
         result || { success: true };
 
       if (!resultSuccess) {
@@ -707,6 +718,43 @@ export class CommandRouter {
       "cli"
     );
     return { success: true, message: "Prompt sent to Cursor CLI" };
+  }
+
+  /** Terminals on the computer (cursorRemote.remoteTerminal). Errors throw and reach the app as command_result. */
+  private handleTerminal(command: CommandMessage): CommandResult {
+    const terms = this.terminals;
+    if (!terms) return { success: false, error: "Terminals are not available" };
+    if (!command.clientId) return { success: false, error: "Unattributed terminal command" };
+    const sub = { clientId: command.clientId, targetDeviceId: command.senderDeviceId };
+    const reply = (payload: object) => this.wsServer.send(this.serializeReply(command, payload));
+    const id = command.terminalId as string;
+    switch (command.type) {
+      case "term_list":
+        terms.renewAll(sub);
+        reply({ type: "terminals", terminals: terms.list(), unavailable: terms.unavailable() });
+        return { success: true, quiet: true };
+      case "term_open": {
+        const opened = terms.open(sub, command.terminalId, command.cols, command.rows);
+        this.auditAction(command.clientId, command.type, true, command.terminalId ? "attach" : "new", String(opened.terminalId));
+        reply({ type: "term_opened", ...opened });
+        return { success: true, quiet: true };
+      }
+      case "term_input":
+        terms.input(sub, id, String(command.data));
+        return { success: true, quiet: true };
+      case "term_resize":
+        terms.resize(id, command.cols, command.rows);
+        return { success: true, quiet: true };
+      case "term_detach":
+        terms.detach(sub, command.terminalId);
+        return { success: true, quiet: true };
+      case "term_close": {
+        const closed = terms.close(id);
+        this.auditAction(command.clientId, command.type, closed, "", id);
+        return closed ? { success: true, quiet: true } : { success: false, error: "This terminal has already ended" };
+      }
+    }
+    return { success: false, error: `Unknown terminal command ${command.type}` };
   }
 
   /** Cursor CLI chats, answered in the same shapes as Agents-window chats and tagged `source: "cli"`. */

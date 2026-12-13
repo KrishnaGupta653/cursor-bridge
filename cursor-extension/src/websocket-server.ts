@@ -487,7 +487,8 @@ export class WebSocketServer {
     this.relayClient = relayClient;
   }
 
-  send(message: string) {
+  /** Delivers to the client named in the payload; the promise settles when a relay send is done. */
+  send(message: string): Promise<void> | undefined {
     let payload: any;
     try { payload = JSON.parse(message); } catch { return; }
     // No global fallback for data with unknown ownership.
@@ -503,10 +504,11 @@ export class WebSocketServer {
     if (payload.clientId.startsWith("relay:") && payload.targetDeviceId &&
         payload.source !== "relay" && payload.type !== "chat_response_chunk" &&
         this.relayClient?.isConnectedToSession()) {
-      this.relayClient.sendMessage(message).catch(() => {
+      return this.relayClient.sendMessage(message).catch(() => {
         this.logError("Failed to deliver relay response");
       });
     }
+    return undefined;
   }
 
   broadcast(message: string) {

@@ -24,6 +24,7 @@ const allowed = new Set([
   "list_chats", "get_chat", "watch_chat", "unwatch_chat", "watch_chats", "get_composer_state", "list_models",
   "get_file_diff", "open_chat", "new_chat", "set_model", "set_mode", "agent_stop", "chat_action",
   "approve_action", "reject_action", "stop_prompt",
+  "term_list", "term_open", "term_input", "term_resize", "term_detach", "term_close",
 ]);
 
 const CHAT_ID = /^[A-Za-z0-9-]{8,80}$/;
@@ -31,6 +32,8 @@ const REQUEST_ID = /^req-[a-z0-9]{1,16}$/;
 const MODES = new Set(["Agent", "Ask", "Plan", "Debug", "Multitask"]);
 const NEEDS_CHAT = new Set(["get_chat", "watch_chat", "open_chat", "get_file_diff", "approve_action", "reject_action", "chat_action"]);
 const CHAT_ACTIONS = new Set(["pin", "unpin", "archive"]);
+const TERMINAL_ID = /^t[0-9]{1,9}$/;
+const NEEDS_TERMINAL = new Set(["term_input", "term_resize", "term_close"]);
 
 function validChat(v: unknown): boolean {
   return typeof v === "string" && CHAT_ID.test(v);
@@ -39,7 +42,7 @@ function validChat(v: unknown): boolean {
 export function remoteCommandError(command: {
   type: string; terminal?: unknown; prompt?: unknown; sessionId?: unknown;
   chatId?: unknown; requestId?: unknown; confirmed?: unknown; path?: unknown; mode?: unknown; model?: unknown; action?: unknown;
-  newChat?: unknown;
+  newChat?: unknown; terminalId?: unknown; data?: unknown;
 }): string | null {
   if (!allowed.has(command.type)) return "Command is not an allowed remote capability";
   if (command.type === "insert_text" &&
@@ -74,6 +77,13 @@ export function remoteCommandError(command: {
       (typeof command.model !== "string" || !command.model.trim() || command.model.length > 80)) {
     return "Model name required";
   }
+  if (command.type.startsWith("term_") && (NEEDS_TERMINAL.has(command.type) || command.terminalId !== undefined) &&
+      (typeof command.terminalId !== "string" || !TERMINAL_ID.test(command.terminalId))) {
+    return "Valid terminalId required";
+  }
+  if (command.type === "term_input" && (typeof command.data !== "string" || !command.data || command.data.length > 64 * 1024)) {
+    return "Terminal input required (at most 64 KB)";
+  }
   return null;
 }
 
@@ -84,7 +94,8 @@ export function evaluateCommandPolicy(input: CommandPolicyInput): CommandPolicyR
     "chat_response_complete", "agent_state", "agent_plan", "sessions", "agent_history",
     "cdp_status", "cdp_targets", "connection_status", "log", "error", "session_info",
     "chat_history", "terminal_output",
-    "chats", "chat", "chat_delta", "chat_statuses", "composer_state", "file_diff", "models"]);
+    "chats", "chat", "chat_delta", "chat_statuses", "composer_state", "file_diff", "models",
+    "terminals", "term_opened", "term_output", "term_exit"]);
   const payload = input.data || {};
   const error = input.deviceType === "pc" && responses.has(input.messageType)
     ? null : remoteCommandError({ ...payload, type: input.messageType });

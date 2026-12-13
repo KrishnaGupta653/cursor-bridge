@@ -16,6 +16,8 @@ import 'services/web_attention_stub.dart'
     if (dart.library.js_interop) 'services/web_attention_web.dart' as attention;
 import 'screens/agent_control_center.dart';
 import 'screens/connection_landing.dart';
+import 'screens/terminal_screen.dart';
+import 'services/terminal_store.dart';
 import 'theme/app_theme.dart';
 import 'widgets/cr_ui.dart';
 
@@ -174,6 +176,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     autoOpen: true,
     preferredChatId: () => AppSettings().lastCliChatId,
     onOpen: AppSettings().setLastCliChatId,
+  );
+
+  /// Terminals on the computer (the Terminal tab).
+  late final TerminalStore _terms = TerminalStore(
+    send: (command) async => (await _conn.send(command)).failure,
+    isRelay: () => !_conn.isLocal,
   );
 
   /// The CLI tab shows the chat view unless the classic screen was chosen in Settings.
@@ -346,6 +354,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted && _selectedAgentBackend == 'cli') _refreshCli();
       if (mounted && _selectedAgentBackend == 'cdp') _refreshAgents();
+      if (mounted) _terms.resync();
     });
   }
 
@@ -488,6 +497,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _handleInbound(Map<String, dynamic> messageData) {
     if (!mounted) return;
     // CLI chat replies are tagged; command results carry no tag, so each store claims only its own.
+    if (_terms.applyInbound(messageData)) return;
     final handled = messageData['source'] == 'cli'
         ? _cliStore.applyInbound(messageData)
         : _chats.applyInbound(messageData) || _cliStore.applyInbound(messageData);
@@ -1985,6 +1995,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _conn.dispose();
     _chats.dispose();
     _cliStore.dispose();
+    _terms.dispose();
     _commandController.dispose();
     _sessionIdController.dispose();
     _relayController.dispose();
@@ -2329,7 +2340,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         ),
                       ),
               ),
-            if (_selectedAgentBackend == 'cdp' || _cliChatView)
+            if (_selectedAgentBackend != 'cli' || _cliChatView)
               IconButton(
                 icon: Icon(_conn.relaySession != null ? Icons.logout_rounded : Icons.link_off_rounded, size: 20),
                 tooltip: _conn.relaySession != null ? 'Log out' : 'Disconnect',
@@ -2392,6 +2403,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       body: SafeArea(
         child: !_showSession
           ? _buildConnectionLanding()
+          : _selectedAgentBackend == 'term'
+          ? Listener(
+              onPointerDown: (_) => _conn.markActive(),
+              child: TerminalScreen(store: _terms),
+            )
           : _selectedAgentBackend == 'cdp' || _cliChatView
           ? Listener(
               onPointerDown: (_) => _conn.markActive(),

@@ -70,7 +70,7 @@ class CrStatusChip extends StatelessWidget {
 
 /// Primary mode switch: Agents (Cursor's Agents window) vs CLI (Cursor CLI chats).
 class CrModeSwitch extends StatelessWidget {
-  final String value; // cli | cdp
+  final String value; // cdp | cli | term
   final ValueChanged<String> onChanged;
   /// Labels without icons, for phone-width app bars.
   final bool compact;
@@ -86,7 +86,10 @@ class CrModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget pill(String id, String label, IconData icon) {
       final selected = value == id;
-      return Material(
+      // Phone width: the selected tab is labeled, the others are icons (named by tooltip).
+      final showIcon = !compact || !selected;
+      final showLabel = !compact || selected;
+      final child = Material(
         color: selected ? Cr.accentSoft : Colors.transparent,
         borderRadius: BorderRadius.circular(Cr.radiusSm),
         child: InkWell(
@@ -94,31 +97,34 @@ class CrModeSwitch extends StatelessWidget {
           onTap: () => onChanged(id),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 12,
+              horizontal: compact ? (showLabel ? 10 : 8) : 12,
               vertical: compact ? 7 : 8,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!compact) ...[
+                if (showIcon)
                   Icon(icon,
-                      size: 14,
+                      size: compact ? 16 : 14,
                       color: selected ? Cr.accent : Cr.textFaint),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? Cr.text : Cr.textSecondary,
+                if (showIcon && showLabel) const SizedBox(width: 6),
+                if (showLabel)
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? Cr.text : Cr.textSecondary,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
         ),
       );
+      return showLabel
+          ? child
+          : Tooltip(message: label, child: Semantics(label: label, button: true, selected: selected, child: child));
     }
 
     return Container(
@@ -132,7 +138,8 @@ class CrModeSwitch extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           pill('cdp', 'Agents', Icons.auto_awesome_rounded),
-          pill('cli', 'CLI', Icons.terminal_rounded),
+          pill('cli', 'CLI', Icons.forum_outlined),
+          pill('term', 'Terminal', Icons.terminal_rounded),
         ],
       ),
     );

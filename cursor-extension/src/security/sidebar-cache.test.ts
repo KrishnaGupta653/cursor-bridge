@@ -92,3 +92,24 @@ test("commands the transport marked for CLI chats go to the CLI service, tagged 
   const chats = replies.find((r) => r.type === "chats");
   assert.deepEqual([chats.source, chats.chats[0].id, chats.correlationId], ["cli", "c1", "l1"]);
 });
+
+test("terminal keystrokes get no reply; opening one replies with its scrollback, and failures still say why", async () => {
+  const replies: any[] = [];
+  const router = new CommandRouter({}, { send: (raw: string) => replies.push(JSON.parse(raw)) }, { appendLine() {} });
+  router.log = () => {};
+  router.auditAction = () => {};
+  const typed: string[] = [];
+  router.setTerminals({
+    open: () => ({ terminalId: "t1", title: "zsh", cwd: "/w", data: "$ " }),
+    input: (_sub: unknown, id: string, data: string) => typed.push(`${id}:${data}`),
+    close: () => false,
+  });
+  const base = { clientId: "relay:S1", senderDeviceId: "phone", source: "relay" };
+  await router.handleCommand({ ...base, type: "term_open", id: "o1", cols: 80, rows: 24 });
+  await router.handleCommand({ ...base, type: "term_input", id: "i1", terminalId: "t1", data: "ls\r" });
+  await router.handleCommand({ ...base, type: "term_close", id: "c1", terminalId: "t1" });
+  assert.deepEqual(typed, ["t1:ls\r"]);
+  assert.deepEqual(replies.map((r) => [r.type, r.correlationId]), [["term_opened", "o1"], ["command_result", "c1"]]);
+  assert.equal(replies[0].data, "$ ");
+  assert.equal(replies[1].success, false);
+});

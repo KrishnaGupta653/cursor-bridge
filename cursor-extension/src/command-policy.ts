@@ -8,6 +8,7 @@ const allowed = new Set([
   "list_chats", "get_chat", "watch_chat", "unwatch_chat", "watch_chats", "get_composer_state", "list_models",
   "get_file_diff", "open_chat", "new_chat", "set_model", "set_mode", "agent_stop", "chat_action",
   "approve_action", "reject_action", "stop_prompt",
+  "term_list", "term_open", "term_input", "term_resize", "term_detach", "term_close",
 ]);
 
 /** Commands that change what Cursor does; gated by cursorRemote.remoteActions and audited. */
@@ -21,6 +22,10 @@ const REQUEST_ID = /^req-[a-z0-9]{1,16}$/;
 const MODES = new Set(["Agent", "Ask", "Plan", "Debug", "Multitask"]);
 const NEEDS_CHAT = new Set(["get_chat", "watch_chat", "open_chat", "get_file_diff", "approve_action", "reject_action", "chat_action"]);
 const CHAT_ACTIONS = new Set(["pin", "unpin", "archive"]);
+const TERMINAL_ID = /^t[0-9]{1,9}$/;
+const NEEDS_TERMINAL = new Set(["term_input", "term_resize", "term_close"]);
+/** Keystrokes and pastes for one term_input. */
+export const MAX_TERMINAL_INPUT = 64 * 1024;
 
 function validChat(v: unknown): boolean {
   return typeof v === "string" && CHAT_ID.test(v);
@@ -29,7 +34,7 @@ function validChat(v: unknown): boolean {
 export function remoteCommandError(command: {
   type: string; terminal?: unknown; prompt?: unknown; sessionId?: unknown;
   chatId?: unknown; requestId?: unknown; confirmed?: unknown; path?: unknown; mode?: unknown; model?: unknown; action?: unknown;
-  newChat?: unknown; agentBackend?: unknown;
+  newChat?: unknown; agentBackend?: unknown; terminalId?: unknown; data?: unknown;
 }): string | null {
   if (!allowed.has(command.type)) return "Command is not an allowed remote capability";
   if (command.type === "insert_text" &&
@@ -67,6 +72,14 @@ export function remoteCommandError(command: {
   if (command.type === "set_model" &&
       (typeof command.model !== "string" || !command.model.trim() || command.model.length > 80)) {
     return "Model name required";
+  }
+  if ((NEEDS_TERMINAL.has(command.type) || command.terminalId !== undefined) &&
+      command.type.startsWith("term_") && (typeof command.terminalId !== "string" || !TERMINAL_ID.test(command.terminalId))) {
+    return "Valid terminalId required";
+  }
+  if (command.type === "term_input" &&
+      (typeof command.data !== "string" || !command.data || command.data.length > MAX_TERMINAL_INPUT)) {
+    return "Terminal input required (at most 64 KB)";
   }
   return null;
 }

@@ -130,6 +130,15 @@ test('command reservation is atomic, bounded by deadline, and scoped to membersh
   await assert.rejects(security.claimCommand(owner.principal, 'new', deadline), /EXPIRED/);
 });
 
+test('terminal keystrokes are accepted once, remembered only until their deadline, outside the daily budget', async () => {
+  const { security, owner, advance } = await fixture();
+  const deadline = Date.now() + 60000;
+  assert.equal(await security.claimCommand(owner.principal, 'key-1', deadline, true), true);
+  assert.equal(await security.claimCommand(owner.principal, 'key-1', deadline, true), false, 'a replay is refused');
+  advance(61000);
+  await assert.rejects(security.claimCommand(owner.principal, 'key-1', deadline, true), /EXPIRED/);
+});
+
 test('failed authentications are limited per client IP, never globally or for a valid credential', async () => {
   const { security, owner, advance } = await fixture();
   const forged = 'b'.repeat(43);
