@@ -92,10 +92,13 @@ class SidebarSection {
 String tabTitle(int attention) => attention > 0 ? '($attention) Cursor Remote' : 'Cursor Remote';
 
 /// Why the live Agents sidebar is off, and what to do on the Mac.
-String liveOffReasonText(String? reason) => reason == 'session-control'
-    ? 'Live view off: Cursor on the Mac was opened without session control. '
-        'Run “Cursor Remote: Restart Cursor with Session Control” there.'
-    : 'Live view off: the Agents window isn’t open on the Mac. Open it in Cursor.';
+String liveOffReasonText(String? reason) => switch (reason) {
+      'session-control' => 'Live view off: Cursor on the Mac was opened without session control. '
+          'Run “Cursor Remote: Restart Cursor with Session Control” there.',
+      'session-control-refused' => 'Live view off: this build of Cursor doesn’t allow session control, '
+          'so Agents chats are read-only here. Use the CLI tab to run agents.',
+      _ => 'Live view off: the Agents window isn’t open on the Mac. Open it in Cursor.',
+    };
 
 /// [liveOffReasonText] plus what the list shows meanwhile.
 String liveOffNotice(String? reason, DateTime? savedAt) {

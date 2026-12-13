@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { spawn, spawnSync } from "child_process";
-import { RELAUNCH_SCRIPT, claimAttempt, claimOnce, cursorBinary, relaunchEnv, scheduleRelaunchWithCdp } from "./relaunch";
+import { RELAUNCH_SCRIPT, claimAttempt, claimOnce, cursorBinary, refusesDebuggingPort, relaunchEnv, scheduleRelaunchWithCdp } from "./relaunch";
 
 test("the relaunched Cursor does not inherit the extension host's Node mode", () => {
   const env = relaunchEnv({
@@ -107,4 +107,18 @@ test("the relaunch waits while Cursor's executable is still running, then starts
     running.kill();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("builds that refuse debugger switches are recognised, so they are never relaunched with them", () => {
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), "cr-app-"));
+  assert.equal(refusesDebuggingPort(app), false, "no main.js: assume it allows them");
+  fs.mkdirSync(path.join(app, "out"));
+  fs.writeFileSync(path.join(app, "out", "main.js"), "app.commandLine.appendSwitch('x');");
+  assert.equal(refusesDebuggingPort(app), false);
+  fs.writeFileSync(path.join(app, "out", "main.js"),
+    'HY=["remote-debugging-port","remote-debugging-pipe"];detail:`${t} can\'t start with ${e}. Release builds don\'t allow debugger switches.`');
+  assert.equal(refusesDebuggingPort(app), true);
+  // The real thing, where installed (Grok Build 3.34 refuses them).
+  const grok = "/Applications/Grok Build.app/Contents/Resources/app";
+  if (fs.existsSync(path.join(grok, "out", "main.js"))) assert.equal(refusesDebuggingPort(grok), true);
 });

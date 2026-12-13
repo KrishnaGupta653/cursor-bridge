@@ -22,6 +22,8 @@ export interface ChatServices {
   remoteActionsEnabled: () => boolean;
   /** Whether Cursor was started with session control (CDP) reachable. */
   sessionControl?: () => boolean;
+  /** This editor build refuses to start with session control at all (see refusesDebuggingPort). */
+  sessionControlRefused?: () => boolean;
   /** The last sidebar read live, so pins and groups survive while the Agents window can't be read. */
   sidebarCache?: { load(): SidebarSnapshot | null; save(snapshot: SidebarSnapshot): void };
 }
@@ -41,6 +43,8 @@ const CLI_CHAT_COMMANDS = new Set([
 
 export const SESSION_CONTROL_OFF =
   "Session control is off on your Mac. In Cursor, run “Cursor Remote: Restart Cursor with Session Control”, then try again.";
+export const SESSION_CONTROL_REFUSED =
+  "This build of Cursor doesn't allow session control, so Agents chats can't be controlled remotely. Use CLI chats instead.";
 export const REMOTE_ACTIONS_OFF = "Remote actions are turned off on this Mac (cursorRemote.remoteActions)";
 export const AGENTS_WINDOW_CLOSED =
   "The Cursor Agents window isn't open on your Mac. Open it in Cursor, then try again.";
@@ -789,7 +793,8 @@ export class CommandRouter {
     const chat = this.requireChat();
     const agents = chat.agents();
     if (!agents || !agents.attached) {
-      throw new Error(chat.sessionControl && !chat.sessionControl() ? SESSION_CONTROL_OFF : AGENTS_WINDOW_CLOSED);
+      throw new Error(chat.sessionControlRefused?.() ? SESSION_CONTROL_REFUSED
+        : chat.sessionControl && !chat.sessionControl() ? SESSION_CONTROL_OFF : AGENTS_WINDOW_CLOSED);
     }
     return agents;
   }
@@ -834,7 +839,8 @@ export class CommandRouter {
       groups: sidebar?.ok ? sidebar.groups : snapshot?.groups ?? [],
       sidebar: live,
       sidebarSavedAt: live ? null : snapshot?.at ?? null,
-      liveOff: live ? null : chat.sessionControl && !chat.sessionControl() ? "session-control" : "agents-window",
+      liveOff: live ? null : chat.sessionControlRefused?.() ? "session-control-refused"
+        : chat.sessionControl && !chat.sessionControl() ? "session-control" : "agents-window",
       offset,
       hasMore: offset + limit < others.length,
       totalOthers: others.length,

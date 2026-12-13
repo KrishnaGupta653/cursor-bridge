@@ -77,6 +77,8 @@ void main() {
     expect(liveOffNotice('agents-window', DateTime(2026, 10, 12, 17, 5)),
         'Live view off: the Agents window isn’t open on the Mac. Open it in Cursor. Pins and groups as of 5:05 PM.');
     expect(liveOffNotice(null, DateTime(2026, 10, 12, 0, 30)), endsWith('as of 12:30 AM.'));
+    expect(liveOffNotice('session-control-refused', null), contains('doesn’t allow session control'));
+    expect(liveOffNotice('session-control-refused', null), isNot(contains('Restart Cursor')));
   });
 
   testWidgets('with session control off, the saved pins stay on top and the notice says how to fix it',

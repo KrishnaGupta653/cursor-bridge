@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { appLink, normalizeAppUrl, pairLink } from "../links";
 import type { RelayClient } from "../relay-client";
 import { checkRelay } from "./relay-check";
+import { refusesDebuggingPort } from "../cdp/relaunch";
 import { cursorAppPath, findLoginItem, installLoginItem } from "./login-item";
 import { qrSvg } from "./qr";
 import {
@@ -354,6 +355,13 @@ or open ${escapeHtml(plainLink)} and use Cursor Remote: Pair Relay Client. Don't
 /** True when Cursor must restart for session control, false when not, undefined when the wizard was closed. */
 async function setUpSessionControl(deps: SetupDeps): Promise<boolean | undefined> {
   const title = "Cursor Remote Set Up (4/4): session control";
+  if (refusesDebuggingPort(deps.appRoot)) {
+    await vscode.window.showInformationMessage(
+      "This build of Cursor doesn't allow session control, so it's skipped. Your phone can still run and continue Cursor CLI chats.",
+      { modal: true }
+    );
+    return false;
+  }
   const status = deps.cdpStatus();
   const mac = process.platform === "darwin";
   const appPath = cursorAppPath(deps.appRoot);
@@ -405,12 +413,18 @@ export async function diagnose(deps: SetupDeps): Promise<string> {
   add(server.running, "Same Wi-Fi server", server.running ? `listening on port ${server.port}` : "stopped");
 
   const cdp = deps.cdpStatus();
-  add(cdp?.connected ?? false, "Session control", !cdp?.enabled
+  add(cdp?.connected ?? false, "Session control", refusesDebuggingPort(deps.appRoot)
+    ? "not available: this build of Cursor refuses --remote-debugging-port. CLI chats still work."
+    : !cdp?.enabled
     ? "off (cursorRemote.enableCdp). Phone and Telegram can read but not send or approve."
     : cdp.connected ? `on (localhost:${cdp.port})` : "Cursor was opened without it. Run Restart Cursor with Session Control.");
   if (process.platform === "darwin") {
     const item = findLoginItem();
-    add(item ? true : null, "Login item", item ? `opens Cursor with session control (${item})` : "none");
+    if (item && refusesDebuggingPort(deps.appRoot)) {
+      add(false, "Login item", `${item} opens Cursor with --remote-debugging-port, which this build refuses. Remove it.`);
+    } else {
+      add(item ? true : null, "Login item", item ? `opens Cursor with session control (${item})` : "none");
+    }
   }
 
   const secretsPath = deps.telegramSecretsPath();

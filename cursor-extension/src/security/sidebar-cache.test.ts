@@ -20,7 +20,7 @@ function fixture() {
   const router = new CommandRouter({}, { send: (raw: string) => replies.push(JSON.parse(raw)) }, { appendLine() {} });
   router.log = () => {};
   let stored: any = null;
-  const state = { attached: true, sessionControl: true };
+  const state = { attached: true, sessionControl: true, refused: false };
   const sidebar = {
     ok: true,
     rows: [row("p1", "Pinned chat", "Pinned", { pinned: true, status: "running", unread: true }), row("r1", "Repo chat", "cursor-remote")],
@@ -31,6 +31,7 @@ function fixture() {
     diff: {}, watcher: {},
     remoteActionsEnabled: () => true,
     sessionControl: () => state.sessionControl,
+    sessionControlRefused: () => state.refused,
     agents: () => (state.attached ? { attached: true, sidebar: async () => sidebar } : null),
     sidebarCache: { load: () => stored, save: (s: any) => { stored = s; } },
   });
@@ -66,4 +67,12 @@ test("with no saved sidebar, the reason still says which part is off", async () 
   const closed = await f.list();
   assert.deepEqual([closed.sidebar, closed.liveOff, closed.sidebarSavedAt], [false, "agents-window", null]);
   assert.deepEqual(closed.chats.map((c: any) => c.id), ["t1"]);
+});
+
+test("an editor that refuses session control says so, instead of asking for a restart that can't work", async () => {
+  const f = fixture();
+  f.state.attached = false;
+  f.state.sessionControl = false;
+  f.state.refused = true;
+  assert.equal((await f.list()).liveOff, "session-control-refused");
 });

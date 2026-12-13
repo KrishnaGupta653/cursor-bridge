@@ -27,6 +27,20 @@ export const RELAUNCH_SCRIPT = [
 ].join("\n");
 
 /**
+ * Some Cursor-based builds (Grok Build, for one) refuse to start with --remote-debugging-port: they
+ * show "Release builds don't allow debugger switches" and quit. Their main.js carries that check, so
+ * for them session control can't be turned on and the extension must never relaunch with the flag.
+ */
+export function refusesDebuggingPort(appRoot: string): boolean {
+  try {
+    const main = fs.readFileSync(path.join(appRoot, "out", "main.js"), "utf8");
+    return main.includes("allow debugger switches") || main.includes('"remote-debugging-port","remote-debugging-pipe"');
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The main executable of the app bundle hosting this extension, or null off macOS. Its name comes
  * from Info.plist: a renamed bundle (e.g. "Grok Build.app") still runs Contents/MacOS/Cursor.
  */

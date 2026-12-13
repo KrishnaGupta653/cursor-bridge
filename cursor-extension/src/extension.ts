@@ -2,14 +2,14 @@ import * as os from "os";
 import * as vscode from "vscode";
 import { WebSocketServer } from "./websocket-server";
 import { CommandHandler } from "./command-handler";
-import { CommandRouter, SidebarSnapshot } from "./command-router";
+import { CommandRouter, SESSION_CONTROL_REFUSED, SidebarSnapshot } from "./command-router";
 import { StatusBarManager } from "./status-bar";
 import { NO_RELAY_SERVER, RELAY_LOCK_PATH, RelayClient, devicePairedMessage, pairingCodeTerms, relayForTelegram, resumeSavedRelaySession } from "./relay-client";
 import { normalizeRelayUrl } from "./links";
 import { SetupDeps, diagnose, runSetup } from "./setup/wizard";
 import { CONFIG } from "./config";
 import { CdpManager } from "./cdp/cdp-manager";
-import { claimAttempt, claimOnce, cursorBinary, scheduleRelaunchWithCdp } from "./cdp/relaunch";
+import { claimAttempt, claimOnce, cursorBinary, refusesDebuggingPort, scheduleRelaunchWithCdp } from "./cdp/relaunch";
 import { ChatWatcher } from "./chat-watcher";
 import { CliChatService } from "./cli-chat-service";
 import { TranscriptIndex } from "./transcripts/transcript-index";
@@ -247,6 +247,8 @@ export async function activate(context: vscode.ExtensionContext) {
   // Never force the panel open: every window activates this extension. Errors offer "Show Log".
   outputChannel = vscode.window.createOutputChannel("Cursor Remote");
   context.subscriptions.push(outputChannel);
+  let refused: boolean | undefined;
+  const sessionControlRefused = () => (refused ??= refusesDebuggingPort(vscode.env.appRoot));
   outputChannel.appendLine(
     `[${new Date().toLocaleTimeString()}] Cursor Remote activating…`
   );
@@ -352,6 +354,7 @@ export async function activate(context: vscode.ExtensionContext) {
     remoteActionsEnabled: () =>
       vscode.workspace.getConfiguration("cursorRemote").get<string>("remoteActions", "enabled") !== "disabled",
     sessionControl: () => !!cdpManager?.getStatus().connected,
+    sessionControlRefused,
     sidebarCache: {
       load: () => context.globalState.get<SidebarSnapshot>("cursorRemote.sidebarSnapshot") ?? null,
       save: (snapshot) => {
@@ -1117,6 +1120,10 @@ export async function activate(context: vscode.ExtensionContext) {
   })();
   // Session control (CDP) is optional and slow to attach; never delay the servers for it.
   const restartWithSessionControl = async () => {
+    if (sessionControlRefused()) {
+      vscode.window.showWarningMessage(`Cursor Remote: ${SESSION_CONTROL_REFUSED}`);
+      return;
+    }
     const bin = cursorBinary(vscode.env.appRoot);
     const port = cdpManager?.getStatus().port ?? CONFIG.CDP_PORT;
     if (!bin) {
@@ -1203,6 +1210,11 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     const status = cdpManager?.getStatus();
     if (!status?.enabled || status.connected) return;
+    // Restarting with the flag would only make this editor refuse to start: never offer it.
+    if (sessionControlRefused()) {
+      outputChannel.appendLine("[CDP] This editor build refuses --remote-debugging-port, so session control stays off. CLI chats still work.");
+      return;
+    }
     if (vscode.workspace.getConfiguration("cursorRemote").get<boolean>("autoRestartWithSessionControl", false)) {
       // Every window of this launch gets here within seconds; only one acts.
       if (!claimOnce("cdp-auto-restart-launch", 60 * 1000)) return;
