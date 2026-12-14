@@ -64,6 +64,41 @@ void main() {
     expect(h.sent.last['terminalId'], 't4');
   });
 
+  test('the terminal shown last is shown again if the computer still has it, and is remembered', () {
+    final shown = <String>[];
+    final sent = <Map<String, dynamic>>[];
+    final recording = TerminalStore(
+      send: (c) async {
+        sent.add(c);
+        return null;
+      },
+      isRelay: () => false,
+      preferredId: () => 't2',
+      onShown: shown.add,
+    );
+    recording.refresh();
+    recording.applyInbound({'type': 'terminals', 'terminals': [{'id': 't1', 'title': 'a'}, {'id': 't2', 'title': 'b'}]});
+    expect(sent.last['terminalId'], 't2');
+    recording.applyInbound({'type': 'term_opened', 'terminalId': 't2', 'title': 'b', 'data': ''});
+    expect(shown, ['t2']);
+
+    // Gone from the computer: the first running one instead.
+    sent.clear();
+    final other = TerminalStore(
+      send: (c) async {
+        sent.add(c);
+        return null;
+      },
+      isRelay: () => false,
+      preferredId: () => 'gone',
+    );
+    other.refresh();
+    other.applyInbound({'type': 'terminals', 'terminals': [{'id': 't1', 'title': 'a'}]});
+    expect(sent.last['terminalId'], 't1');
+    recording.dispose();
+    other.dispose();
+  });
+
   test('off on the computer: says why and opens nothing', () {
     final h = Harness();
     h.store.refresh();

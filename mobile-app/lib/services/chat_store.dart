@@ -14,7 +14,7 @@ enum ChatAttention { finished, waiting }
 /// Agents-window state for the app: the sidebar list, the open chat, the
 /// composer, and the replies to commands it sent.
 class ChatStore extends ChangeNotifier {
-  ChatStore({required this.send, this.source, this.autoOpen = false, this.preferredChatId, this.onOpen});
+  ChatStore({required this.send, this.source, this.autoOpen = false, this.openNewest = true, this.preferredChatId, this.onOpen});
 
   final CommandSender send;
 
@@ -22,8 +22,10 @@ class ChatStore extends ChangeNotifier {
   /// chats in the same shapes as Agents-window chats. Null for the Agents window.
   final String? source;
 
-  /// Open a chat by itself once the first list arrives: [preferredChatId] if listed, else the newest.
+  /// Open a chat by itself once the first list arrives: [preferredChatId] if listed, else the newest
+  /// (unless [openNewest] is false).
   final bool autoOpen;
+  final bool openNewest;
   final String? Function()? preferredChatId;
 
   /// Called with each chat the user opens, so it can be remembered.
@@ -454,7 +456,11 @@ class ChatStore extends ChangeNotifier {
     if (autoOpen && !_autoOpened && offset == 0 && selectedChatId == null && !draft && chats.isNotEmpty) {
       _autoOpened = true;
       final preferred = preferredChatId?.call();
-      unawaited(selectChat(chats.any((c) => c.id == preferred) ? preferred! : chats.first.id));
+      if (chats.any((c) => c.id == preferred)) {
+        unawaited(selectChat(preferred!));
+      } else if (openNewest) {
+        unawaited(selectChat(chats.first.id));
+      }
     }
   }
 

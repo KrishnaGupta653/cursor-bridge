@@ -20,7 +20,19 @@ class TermSession {
 
 /// Terminals on the computer: the list, the one on screen, and keystrokes paced for the link.
 class TerminalStore extends ChangeNotifier {
-  TerminalStore({required this.send, required this.isRelay, this.relayBurst = 5, this.relayPerSecond = 4});
+  TerminalStore({
+    required this.send,
+    required this.isRelay,
+    this.relayBurst = 5,
+    this.relayPerSecond = 4,
+    this.preferredId,
+    this.onShown,
+  });
+
+  /// The terminal to show first when none is on screen, if the computer still has it.
+  final String? Function()? preferredId;
+  /// Called with each terminal put on screen, so it can be remembered.
+  final void Function(String id)? onShown;
 
   /// Sends a command; returns why it didn't reach the computer, or null.
   final Future<String?> Function(Map<String, dynamic> command) send;
@@ -270,8 +282,11 @@ class TerminalStore extends ChangeNotifier {
       if (cur != null && !cur.exited && _reattach) {
         open(cur.id);
       } else if (cur == null || cur.exited) {
-        // Show a running terminal, else start one.
-        final next = listed.isNotEmpty ? listed.first['id'] as String? : null;
+        // Show the remembered terminal, else a running one, else start one.
+        final preferred = preferredId?.call();
+        final next = listed.any((t) => t['id'] == preferred)
+            ? preferred
+            : (listed.isNotEmpty ? listed.first['id'] as String? : null);
         if (cur == null || next != null) open(next);
       }
     }
@@ -294,6 +309,7 @@ class TerminalStore extends ChangeNotifier {
     final data = m['data'];
     if (data is String) s.terminal.write(data);
     currentId = id;
+    onShown?.call(id);
     if (!listed.any((t) => t['id'] == id)) {
       listed = [...listed, {'id': id, 'title': s.title}];
     }
@@ -315,6 +331,7 @@ class TerminalStore extends ChangeNotifier {
       open(id);
     } else {
       currentId = id;
+      onShown?.call(id);
       _notify();
     }
   }

@@ -62,6 +62,22 @@ void main() {
     store.dispose();
   });
 
+  test('without openNewest, only the remembered chat is opened', () async {
+    ChatStore store(String? preferred) => ChatStore(
+          send: (_) async => null,
+          source: 'cli',
+          autoOpen: true,
+          openNewest: false,
+          preferredChatId: () => preferred,
+        );
+    final remembered = store(older)..applyInbound(cliList());
+    expect(remembered.selectedChatId, older);
+    final none = store('gone-0000-0000-0000-000000000000')..applyInbound(cliList());
+    expect(none.selectedChatId, isNull, reason: 'the chat list stays on screen');
+    remembered.dispose();
+    none.dispose();
+  });
+
   test('a failed run shows the CLI\'s reason; Stop is not an error', () async {
     final (store, sent, _) = cliStore();
     store.applyInbound(cliList());

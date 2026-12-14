@@ -361,6 +361,8 @@ Phone / Web app  ⇄  HTTPS polling  ⇄  Vercel relay (Upstash Redis)  ⇄  HTT
 - When the session ends (24 hours, **Start New Relay Session**, **Revoke Relay Session**) the app says
   "This relay session ended…" and asks for a new pairing code. On network errors or when the Mac is not
   connected (409) the app keeps the login and retries
+- A short drop doesn't leave the screen: the status dot turns amber while the app reconnects. Only if it
+  lasts more than a few seconds does a "Reconnecting…" bar appear
 - Always log out after using a shared device. The stored login can be read by anyone with access to this app
   (on the web, the same site) and the device
 
@@ -477,6 +479,8 @@ Turn on **Settings → Notifications** to be told when a chat you sent a prompt 
 
 ### Basic usage
 
+The app opens where you left it: the same tab, the same Agents or CLI chat, and the same terminal, if they still exist on the computer.
+
 1. **Pick a chat**: open a chat from the Agents sidebar. New responses appear in real time
 2. **Send a prompt**: type in the input box and send. If something is already being typed in the Mac's input box, the prompt is rejected instead of overwriting it
 3. **Change model/mode, stop**: use the menus at the top of the chat screen and in the input box
@@ -490,7 +494,10 @@ The **Terminal** tab opens a login shell on the computer (`$SHELL -l`, in the fo
 1. On the computer, turn on **Cursor Remote: Remote Terminal** (`cursorRemote.remoteTerminal`). Until then the tab says it is off. Anyone with a paired phone can then run any command as you
 2. Open the **Terminal** tab. It rejoins a running terminal, or starts one
 3. Type on the phone's keyboard. The key row adds Esc, Tab, a sticky Ctrl (tap it, then a letter), Ctrl-C, arrows, Ctrl-D, Ctrl-Z, symbols and Paste
-4. **+** opens another terminal (up to 6); **×** ends one
+4. **Move the cursor**: slide a finger on the pad at the left end of the key row, like a trackpad. Sideways moves along the line; up and down go through history
+5. **Text size**: pinch the terminal (on a computer, use the text-size buttons next to the terminal tabs)
+6. **Copy**: long-press a word, drag to extend the selection, then tap **Copy**
+7. **+** opens another terminal (up to 6); **×** ends one
 
 Over a slow link, what you type shows at once and the computer's echo replaces it a moment later. This starts after the shell has echoed one key since you last pressed Enter, an arrow or a Ctrl key, so a password prompt (which doesn't echo) never shows what you type. It also doesn't draw in full-screen programs.
 

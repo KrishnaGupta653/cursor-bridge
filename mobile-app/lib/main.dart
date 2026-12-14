@@ -167,8 +167,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // Transport (Local / Tunnel / Relay) and the Agents window state
   late final CursorConnection _conn = CursorConnection(relayUrl: widget.relayUrl ?? '');
   late final TextEditingController _relayController = TextEditingController(text: widget.relayUrl ?? '');
-  late final ChatStore _chats =
-      ChatStore(send: (command) async => (await _conn.send(command)).failure);
+  late final ChatStore _chats = ChatStore(
+    send: (command) async => (await _conn.send(command)).failure,
+    autoOpen: true,
+    openNewest: false,
+    preferredChatId: () => AppSettings().lastAgentsChatId,
+    onOpen: AppSettings().setLastAgentsChatId,
+  );
 
   /// Cursor CLI chats on the computer, shown in the same chat view as the Agents window.
   late final ChatStore _cliStore = ChatStore(
@@ -183,6 +188,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final TerminalStore _terms = TerminalStore(
     send: (command) async => (await _conn.send(command)).failure,
     isRelay: () => !_conn.isLocal,
+    preferredId: () => AppSettings().lastTerminalId,
+    onShown: AppSettings().setLastTerminalId,
   );
 
   /// Notifications with the app closed, through the relay.
@@ -204,7 +211,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _openFromNotification = null;
     final cli = source == 'cli';
-    if (mounted) setState(() => _selectedAgentBackend = cli ? 'cli' : 'cdp');
+    if (mounted) setState(() => _setTab(cli ? 'cli' : 'cdp'));
     (cli ? _cliStore : _chats).selectChat(chatId);
   }
 
@@ -256,7 +263,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   MessageItem? _lastUserPrompt; // last user prompt, for updating its mode
 
   // Agent backend: CLI (new agent) vs CDP (existing Cursor IDE session)
-  String _selectedAgentBackend = 'cdp'; // cdp (Agents) | cli — Agents first
+  /// cdp (Agents) | cli | term; the app opens on the tab used last.
+  String _selectedAgentBackend = switch (AppSettings().lastTab) { 'cli' => 'cli', 'term' => 'term', _ => 'cdp' };
+
+  void _setTab(String tab) {
+    _selectedAgentBackend = tab;
+    AppSettings().setLastTab(tab);
+  }
 
   final List<MessageItem> _messages = [];
   final TextEditingController _commandController = TextEditingController();
@@ -341,7 +354,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
+  /// When the connection dropped while a session was on screen; null while connected.
+  DateTime? _droppedAt;
+  Timer? _dropTimer;
+
+  /// Short drops are retried quietly; only one that lasts this long gets the "Reconnecting…" bar.
+  static const _quietDrop = Duration(seconds: 8);
+  bool get _longDrop => _droppedAt != null && DateTime.now().difference(_droppedAt!) >= _quietDrop;
+
   void _onConnectionChanged() {
+    if (_isConnected || !_showSession) {
+      _droppedAt = null;
+      _dropTimer?.cancel();
+    } else if (_droppedAt == null) {
+      _droppedAt = DateTime.now();
+      _dropTimer = Timer(_quietDrop, () {
+        if (mounted) setState(() {});
+      });
+    }
     if (mounted) setState(() {});
   }
 
@@ -803,7 +833,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!AppSettings().notifyChats || !attention.pageHidden) return;
     attention.showNotification(why == ChatAttention.waiting ? 'Needs your approval' : 'Finished', row.title,
         tag: row.id, onTap: () {
-      if (mounted) setState(() => _selectedAgentBackend = cli ? 'cli' : 'cdp');
+      if (mounted) setState(() => _setTab(cli ? 'cli' : 'cdp'));
       (cli ? _cliStore : _chats).selectChat(row.id);
     });
   }
@@ -2023,6 +2053,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     AppSettings().removeListener(_onAppSettingsChanged);
     _conn.removeListener(_onConnectionChanged);
+    _dropTimer?.cancel();
     _conn.dispose();
     _chats.dispose();
     _cliStore.dispose();
@@ -2322,7 +2353,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         value: _selectedAgentBackend,
         compact: compact,
         onChanged: (v) {
-          setState(() => _selectedAgentBackend = v);
+          setState(() => _setTab(v));
           if (v == 'cdp') _refreshAgents();
           if (v == 'cli') _refreshCli();
         },
@@ -2336,9 +2367,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       appBar: AppBar(
         toolbarHeight: 56,
         titleSpacing: 16,
-        title: _isConnected && narrow ? _modeSwitch(compact: true) : const CrBrandMark(),
+        title: _showSession && narrow ? _modeSwitch(compact: true) : const CrBrandMark(),
         actions: [
-          if (_isConnected) ...[
+          if (_showSession) ...[
             if (!narrow)
               Padding(padding: const EdgeInsets.only(right: 8), child: _modeSwitch()),
             Padding(
@@ -2347,7 +2378,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 dotOnly: narrow,
                 ok: _isConnected,
                 busy: _isWaitingForResponse || _isConnecting || _isReconnecting,
-                label: _isWaitingForResponse
+                label: !_isConnected
+                    ? 'Reconnecting'
+                    : _isWaitingForResponse
                     ? 'Working'
                     : (_connectionType == ConnectionType.local
                         ? 'Local'
@@ -2412,7 +2445,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
           const SizedBox(width: 6),
         ],
-        bottom: _showSession && !_isConnected
+        bottom: _showSession && !_isConnected && (_restoringLogin || _longDrop)
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(29),
                 child: Container(

@@ -19,6 +19,9 @@ class AppSettings extends ChangeNotifier {
   static const String _keyTerminalFontSize = 'terminal_font_size';
   static const String _keyLastCliChat = 'last_cli_chat';
   static const String _keyClassicCliView = 'classic_cli_view';
+  static const String _keyLastAgentsChat = 'last_agents_chat';
+  static const String _keyLastTab = 'last_tab';
+  static const String _keyLastTerminal = 'last_terminal';
 
   // Maximum number of history entries
   static const int _maxHistoryCount = 5;
@@ -31,6 +34,9 @@ class AppSettings extends ChangeNotifier {
   double? _sidebarWidth;
   double? _terminalFontSize;
   String? _lastCliChatId;
+  String? _lastAgentsChatId;
+  String? _lastTab;
+  String? _lastTerminalId;
   bool _classicCliView = false;
 
   // getters
@@ -48,6 +54,15 @@ class AppSettings extends ChangeNotifier {
   /// The Cursor CLI chat opened last, reopened on the next connect.
   String? get lastCliChatId => _lastCliChatId;
 
+  /// The Agents window chat opened last, reopened on the next connect.
+  String? get lastAgentsChatId => _lastAgentsChatId;
+
+  /// The tab in use last: cdp (Agents), cli or term.
+  String? get lastTab => _lastTab;
+
+  /// The terminal shown last, shown again if it is still running.
+  String? get lastTerminalId => _lastTerminalId;
+
   /// The CLI tab's original message-log screen instead of the chat view.
   bool get classicCliView => _classicCliView;
   List<ConnectionHistoryItem> get connectionHistory =>
@@ -64,6 +79,9 @@ class AppSettings extends ChangeNotifier {
     _sidebarWidth = prefs.getDouble(_keySidebarWidth);
     _terminalFontSize = prefs.getDouble(_keyTerminalFontSize);
     _lastCliChatId = prefs.getString(_keyLastCliChat);
+    _lastAgentsChatId = prefs.getString(_keyLastAgentsChat);
+    _lastTab = prefs.getString(_keyLastTab);
+    _lastTerminalId = prefs.getString(_keyLastTerminal);
     _classicCliView = prefs.getBool(_keyClassicCliView) ?? false;
 
     final historyJson = prefs.getString(_keyConnectionHistory);
@@ -109,6 +127,27 @@ class AppSettings extends ChangeNotifier {
     _lastCliChatId = chatId;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyLastCliChat, chatId);
+  }
+
+  Future<void> setLastAgentsChatId(String chatId) async {
+    if (chatId == _lastAgentsChatId) return;
+    _lastAgentsChatId = chatId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLastAgentsChat, chatId);
+  }
+
+  Future<void> setLastTab(String tab) async {
+    if (tab == _lastTab) return;
+    _lastTab = tab;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLastTab, tab);
+  }
+
+  Future<void> setLastTerminalId(String id) async {
+    if (id == _lastTerminalId) return;
+    _lastTerminalId = id;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLastTerminal, id);
   }
 
   Future<void> setClassicCliView(bool value) async {

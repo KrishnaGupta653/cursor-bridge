@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cursor_remote/main.dart';
+import 'package:cursor_remote/services/app_settings.dart';
 import 'package:cursor_remote/services/connection.dart';
 
 void main() {
@@ -261,11 +262,41 @@ void main() {
     }, () => relay);
   });
 
+  testWidgets('the app opens on the tab used last', (WidgetTester tester) async {
+    final login = RelayLogin(sessionId: 'ABC123', deviceId: 'mobile-1', token: 'a' * 43,
+        expiresAt: DateTime.now().add(const Duration(hours: 2)).millisecondsSinceEpoch);
+    SharedPreferences.setMockInitialValues({
+      RelayLogin.storageKey: jsonEncode(login.toJson()),
+      'last_tab': 'cli',
+    });
+    await AppSettings().load();
+    final relay = MockClient((req) async {
+      if (req.url.path == '/api/connect') {
+        return http.Response(jsonEncode({'success': true, 'protocolVersion': 2,
+          'data': {'deviceId': 'mobile-1', 'credentialExpiresAt': login.expiresAt}}), 200);
+      }
+      return http.Response(jsonEncode({'success': true, 'data': {'messages': []}}), 200);
+    });
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    addTearDown(tester.view.reset);
+    await http.runWithClient(() async {
+      await tester.pumpWidget(MyApp(savedLogin: login, relayUrl: 'https://relay.test'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('CLI'), findsOneWidget, reason: 'the open tab is the labeled one');
+      expect(find.byTooltip('Agents'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }, () => relay);
+  });
+
   for (final width in [360.0, 390.0, 480.0]) {
     testWidgets('Connected app bar fits a ${width.toInt()} px phone', (WidgetTester tester) async {
       final login = RelayLogin(sessionId: 'ABC123', deviceId: 'mobile-1', token: 'a' * 43,
           expiresAt: DateTime.now().add(const Duration(hours: 2)).millisecondsSinceEpoch);
       SharedPreferences.setMockInitialValues({RelayLogin.storageKey: jsonEncode(login.toJson())});
+      // The app opens on the tab used last; start each width from a fresh install.
+      await AppSettings().load();
       final relay = MockClient((req) async {
         if (req.url.path == '/api/connect') {
           return http.Response(jsonEncode({'success': true, 'protocolVersion': 2,

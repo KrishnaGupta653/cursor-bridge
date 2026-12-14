@@ -79,13 +79,16 @@ void main() {
     const code = 'void main() {\n  print("hi");\n}';
     await tester.pumpWidget(host('Run this:\n\n```dart\n$code\n```\n'));
 
-    await tester.tap(find.byTooltip('Copy code'));
+    // The language is named in the block's header, next to its Copy button.
+    expect(find.text('dart'), findsOneWidget);
+    await tester.tap(find.text('Copy'));
     await tester.pump();
     expect(copied, code);
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.text('Copied'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 1600));
     expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
-    expect(find.byTooltip('Copy code'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
   });
 }

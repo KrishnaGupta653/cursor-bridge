@@ -27,9 +27,17 @@ import 'package:highlight/languages/yaml.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import '../theme/app_theme.dart';
+import '../theme/mono_font.dart';
 
-const _codeBg = Color(0xFF1A1C22);
-const _mono = TextStyle(fontFamily: 'monospace', fontSize: 12.5, height: 1.45, color: Color(0xFFE2E8F0));
+const _codeBg = Color(0xFF151921);
+const _inlineCodeBg = Color(0xFF1F2530);
+const _mono = TextStyle(
+  fontFamily: MonoFont.family,
+  fontFamilyFallback: ['monospace'],
+  fontSize: 12.5,
+  height: 1.5,
+  color: Color(0xFFE2E8F0),
+);
 
 /// Assistant markdown, styled like Cursor's chat, with highlighted code blocks.
 class ChatMarkdown extends StatelessWidget {
@@ -54,10 +62,11 @@ class ChatMarkdown extends StatelessWidget {
         decorationColor: Cr.link.withValues(alpha: 0.4),
       ),
       code: base.copyWith(
-        fontFamily: 'monospace',
-        fontSize: 13,
-        backgroundColor: _codeBg,
-        color: const Color(0xFFE2E8F0),
+        fontFamily: MonoFont.family,
+        fontFamilyFallback: const ['monospace'],
+        fontSize: 12.5,
+        backgroundColor: _inlineCodeBg,
+        color: const Color(0xFFE6C891),
       ),
       // CodeBlock draws its own box; the package's would wrap it in a second one.
       codeblockDecoration: const BoxDecoration(),
@@ -93,6 +102,8 @@ class ChatMarkdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Code is drawn in the bundled monospace font; the text re-lays out once it has loaded.
+    MonoFont.ensure();
     return MarkdownBody(
       data: text.trim(),
       selectable: true,
@@ -253,33 +264,45 @@ class _CodeBlockState extends State<CodeBlock> {
 
   @override
   Widget build(BuildContext context) {
+    final language = widget.language?.trim() ?? '';
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: _codeBg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Cr.border),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Cr.borderSubtle),
       ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // A header row, so the copy button never covers the code.
+          Container(
+            color: Cr.surfaceHigh.withValues(alpha: 0.6),
+            padding: const EdgeInsets.only(left: 12),
+            child: Row(children: [
+              Expanded(
+                child: Text(language.isEmpty ? 'code' : language,
+                    style: const TextStyle(fontSize: 11.5, color: Cr.textFaint, letterSpacing: 0.2)),
+              ),
+              TextButton.icon(
+                onPressed: _copy,
+                style: TextButton.styleFrom(
+                  foregroundColor: _copied ? Cr.success : Cr.textSecondary,
+                  minimumSize: const Size(44, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+                icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: 14),
+                label: Text(_copied ? 'Copied' : 'Copy'),
+              ),
+            ]),
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 12, 44, 12),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             child: SelectableText.rich(TextSpan(style: _mono, children: _spans)),
-          ),
-          Positioned(
-            top: 0,
-            right: 0,
-            child: IconButton(
-              tooltip: _copied ? 'Copied' : 'Copy code',
-              iconSize: 15,
-              constraints: Cr.tapTarget,
-              visualDensity: VisualDensity.standard,
-              color: _copied ? Cr.success : Cr.textFaint,
-              icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
-              onPressed: _copy,
-            ),
           ),
         ],
       ),

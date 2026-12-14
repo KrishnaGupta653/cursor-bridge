@@ -8,24 +8,7 @@ import 'package:xterm/xterm.dart';
 import '../services/app_settings.dart';
 import '../services/terminal_store.dart';
 import '../theme/app_theme.dart';
-
-/// Loads the terminal font only when a terminal is first shown, so the app's first load stays small.
-class TermFont {
-  static const family = 'CrTermMono';
-  static Future<void>? _loading;
-  static bool ready = false;
-
-  static Future<void> ensure() => _loading ??= () async {
-        try {
-          final loader = FontLoader(family)
-            ..addFont(rootBundle.load('assets/fonts/JetBrainsMonoNerdFontMono-Regular.ttf'));
-          await loader.load();
-          ready = true;
-        } catch (_) {
-          // The fallback fonts still draw a usable terminal.
-        }
-      }();
-}
+import '../theme/mono_font.dart';
 
 const _theme = TerminalTheme(
   cursor: Color(0xCC5B8DEF),
@@ -71,8 +54,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   void initState() {
     super.initState();
+    // Long-press or drag selects text; a selection shows the Copy bar.
+    _controller.addListener(_onSelection);
     // The font sets the cell size, so the first shell opens once it's loaded and the view measured.
-    TermFont.ensure().whenComplete(() {
+    MonoFont.ensure().whenComplete(() {
       if (!mounted) return;
       setState(() {});
       store.show();
@@ -82,6 +67,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   void dispose() {
     store.hide();
+    _controller.removeListener(_onSelection);
     _controller.dispose();
     super.dispose();
   }
@@ -128,6 +114,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 : _view(s);
             }),
           ),
+          if (s != null && _controller.selection != null) _selectionBar(s),
           if (s != null && s.exited) _ended(s),
           // Phones lack these keys; a computer's keyboard has them.
           if (s != null && !s.exited && _narrow) _keys(s),
@@ -147,12 +134,50 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   TerminalStyle get _style => TerminalStyle(
         fontSize: _fontSize,
-        fontFamily: TermFont.ready ? TermFont.family : 'monospace',
+        fontFamily: MonoFont.ready ? MonoFont.family : 'monospace',
       );
 
   void _zoom(double by) {
     final next = (_fontSize + by).clamp(_minFont, _maxFont);
     setState(() => AppSettings().setTerminalFontSize(next));
+  }
+
+  // Pinch to resize the text. Raw pointers, so the terminal's own taps, selection and scrolling still work.
+  final Map<int, Offset> _pointers = {};
+  double? _pinchFrom;
+  double _pinchFont = 0;
+
+  double get _pinchSpan {
+    final p = _pointers.values.toList();
+    return (p[0] - p[1]).distance;
+  }
+
+  void _pointerDown(PointerDownEvent e) {
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length == 2) {
+      _pinchFrom = _pinchSpan;
+      _pinchFont = _fontSize;
+    }
+  }
+
+  void _pointerMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.localPosition;
+    final from = _pinchFrom;
+    if (_pointers.length != 2 || from == null || from < 20) return;
+    // Half-point steps, so the text doesn't re-lay out on every pixel.
+    final next = ((_pinchFont * _pinchSpan / from) * 2).round() / 2;
+    final size = next.clamp(_minFont, _maxFont).toDouble();
+    if (size != _fontSize) setState(() => AppSettings().setTerminalFontSize(size));
+  }
+
+  void _pointerUp(PointerEvent e) {
+    _pointers.remove(e.pointer);
+    if (_pointers.length < 2) _pinchFrom = null;
+  }
+
+  void _onSelection() {
+    if (mounted) setState(() {});
   }
 
   /// The view's size in cells, as the terminal will lay it out, so a new shell starts at its real size.
@@ -171,20 +196,64 @@ class _TerminalScreenState extends State<TerminalScreen> {
   Widget _view(TermSession s) {
     _wire(s);
     final narrow = _narrow;
-    return Container(
-      color: Cr.bg,
-      padding: _pad,
-      child: TerminalView(
-        s.terminal,
-        key: GlobalObjectKey<TerminalViewState>(s.terminal),
-        controller: _controller,
-        theme: _theme,
-        autofocus: !narrow,
-        deleteDetection: narrow,
-        textStyle: _style,
-        readOnly: s.exited,
-        keyboardAppearance: Brightness.dark,
+    return Listener(
+      onPointerDown: _pointerDown,
+      onPointerMove: _pointerMove,
+      onPointerUp: _pointerUp,
+      onPointerCancel: _pointerUp,
+      child: Container(
+        color: Cr.bg,
+        padding: _pad,
+        child: TerminalView(
+          s.terminal,
+          key: GlobalObjectKey<TerminalViewState>(s.terminal),
+          controller: _controller,
+          theme: _theme,
+          autofocus: !narrow,
+          deleteDetection: narrow,
+          textStyle: _style,
+          readOnly: s.exited,
+          keyboardAppearance: Brightness.dark,
+        ),
       ),
+    );
+  }
+
+  /// Shown while text is selected (long-press or drag on the terminal).
+  Widget _selectionBar(TermSession s) {
+    final range = _controller.selection;
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: Cr.surface,
+        border: Border(top: BorderSide(color: Cr.borderSubtle)),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+      child: Row(children: [
+        const Expanded(
+          child: Text('Text selected', style: TextStyle(fontSize: 13, color: Cr.textSecondary)),
+        ),
+        FilledButton.tonalIcon(
+          onPressed: range == null
+              ? null
+              : () async {
+                  final text = s.terminal.buffer.getText(range).trimRight();
+                  await Clipboard.setData(ClipboardData(text: text));
+                  _controller.clearSelection();
+                  if (!mounted) return;
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    const SnackBar(content: Text('Copied'), duration: Duration(seconds: 1)),
+                  );
+                },
+          icon: const Icon(Icons.copy_rounded, size: 16),
+          label: const Text('Copy'),
+        ),
+        IconButton(
+          tooltip: 'Clear selection',
+          icon: const Icon(Icons.close_rounded, size: 18),
+          onPressed: _controller.clearSelection,
+        ),
+      ]),
     );
   }
 
@@ -214,18 +283,21 @@ class _TerminalScreenState extends State<TerminalScreen> {
           ),
         ),
         if (store.echo != null) _echo(store.echo!),
-        IconButton(
-          tooltip: 'Smaller text',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.text_decrease_rounded, size: 18),
-          onPressed: _fontSize > _minFont ? () => _zoom(-1) : null,
-        ),
-        IconButton(
-          tooltip: 'Larger text',
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.text_increase_rounded, size: 18),
-          onPressed: _fontSize < _maxFont ? () => _zoom(1) : null,
-        ),
+        // Phones pinch the terminal to resize its text.
+        if (!_narrow) ...[
+          IconButton(
+            tooltip: 'Smaller text',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.text_decrease_rounded, size: 18),
+            onPressed: _fontSize > _minFont ? () => _zoom(-1) : null,
+          ),
+          IconButton(
+            tooltip: 'Larger text',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.text_increase_rounded, size: 18),
+            onPressed: _fontSize < _maxFont ? () => _zoom(1) : null,
+          ),
+        ],
         IconButton(
           tooltip: 'New terminal',
           icon: store.opening
@@ -396,6 +468,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
         border: Border(top: BorderSide(color: Cr.borderSubtle)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      // The cursor pad stays outside the scrolling row, so sliding on it moves the cursor, not the row.
+      child: Row(children: [
+        _CursorPad(onKey: press),
+        const SizedBox(width: 4),
+        Expanded(
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(children: [
@@ -422,6 +499,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
             key('⌨', () => GlobalObjectKey<TerminalViewState>(s.terminal).currentState?.requestKeyboard(), tip: 'Show keyboard'),
         ]),
       ),
+        ),
+      ]),
     );
   }
 
@@ -450,4 +529,62 @@ class _TerminalScreenState extends State<TerminalScreen> {
           ),
         ),
       );
+}
+
+/// Slide a finger on it to move the cursor: each step sends an arrow key, like a trackpad.
+class _CursorPad extends StatefulWidget {
+  const _CursorPad({required this.onKey});
+
+  final void Function(TerminalKey key) onKey;
+
+  @override
+  State<_CursorPad> createState() => _CursorPadState();
+}
+
+class _CursorPadState extends State<_CursorPad> {
+  static const _step = 14.0;
+  Offset _carry = Offset.zero;
+  bool _active = false;
+
+  void _move(Offset delta) {
+    _carry += delta;
+    // One axis at a time, so a slightly diagonal swipe doesn't jump lines.
+    while (_carry.dx.abs() >= _step && _carry.dx.abs() >= _carry.dy.abs()) {
+      widget.onKey(_carry.dx > 0 ? TerminalKey.arrowRight : TerminalKey.arrowLeft);
+      _carry = Offset(_carry.dx - _step * _carry.dx.sign, 0);
+    }
+    while (_carry.dy.abs() >= _step * 2 && _carry.dy.abs() > _carry.dx.abs()) {
+      widget.onKey(_carry.dy > 0 ? TerminalKey.arrowDown : TerminalKey.arrowUp);
+      _carry = Offset(0, _carry.dy - _step * 2 * _carry.dy.sign);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Slide to move the cursor',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => setState(() {
+          _active = true;
+          _carry = Offset.zero;
+        }),
+        onPanUpdate: (d) => _move(d.delta),
+        onPanEnd: (_) => setState(() => _active = false),
+        onPanCancel: () => setState(() => _active = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          constraints: const BoxConstraints(minWidth: 56, minHeight: 36),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: _active ? Cr.accentSoft : Cr.surfaceHigh,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: _active ? Cr.accent.withValues(alpha: 0.5) : Cr.borderSubtle),
+          ),
+          child: Icon(Icons.open_with_rounded, size: 18, color: _active ? Cr.accent : Cr.textSecondary),
+        ),
+      ),
+    );
+  }
 }
