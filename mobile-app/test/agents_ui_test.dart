@@ -380,6 +380,19 @@ void main() {
     await finish(tester, store);
   });
 
+  testWidgets('a new chat offers starters that fill the box but send nothing', (tester) async {
+    final (store, sent) = fakeStore();
+    await pumpShell(tester, store, size: const Size(1200, 800));
+    store.startNewChat();
+    await tester.pump();
+    final before = sent.length;
+    await tester.tap(find.text('Review my uncommitted changes'));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'Review my uncommitted changes');
+    expect(sent.length, before, reason: 'the user still edits or sends it');
+    await finish(tester, store);
+  });
+
   testWidgets('confirm dialog repeats the command being approved', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
       return TextButton(

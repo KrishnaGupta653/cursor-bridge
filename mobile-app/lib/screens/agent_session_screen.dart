@@ -246,6 +246,16 @@ class _AgentChatPaneState extends State<AgentChatPane> {
         body: store.source == 'cli'
             ? 'Type a prompt below. The Cursor CLI starts a new chat on the computer, in the folder open in Cursor.'
             : 'Type a prompt below. Cursor starts a new chat in its Agents window.',
+        // Typing is slow on a phone: a tap fills the box with a common start, to edit or send.
+        starters: const [
+          'Review my uncommitted changes',
+          'Run the tests and fix what fails',
+          'Explain how this project is laid out',
+        ],
+        onStarter: (text) {
+          _input.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+          _focus.requestFocus();
+        },
       );
     }
     if (thread == null) {
@@ -458,7 +468,15 @@ class _Placeholder extends StatelessWidget {
   final IconData icon;
   final String title;
   final String body;
-  const _Placeholder({required this.icon, required this.title, required this.body});
+  final List<String> starters;
+  final ValueChanged<String>? onStarter;
+  const _Placeholder({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.starters = const [],
+    this.onStarter,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -473,6 +491,24 @@ class _Placeholder extends StatelessWidget {
           Text(body,
               textAlign: TextAlign.center,
               style: const TextStyle(color: Cr.textSecondary, fontSize: 13, height: 1.45)),
+          if (starters.isNotEmpty && onStarter != null) ...[
+            const SizedBox(height: 20),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final s in starters)
+                  ActionChip(
+                    label: Text(s),
+                    labelStyle: const TextStyle(fontSize: 13, color: Cr.text),
+                    backgroundColor: Cr.surfaceHigh,
+                    side: const BorderSide(color: Cr.borderSubtle),
+                    onPressed: () => onStarter!(s),
+                  ),
+              ],
+            ),
+          ],
         ]),
       ),
     );

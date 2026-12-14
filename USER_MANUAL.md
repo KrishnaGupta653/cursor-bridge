@@ -481,6 +481,8 @@ Turn on **Settings → Notifications** to be told when a chat you sent a prompt 
 
 The app opens where you left it: the same tab, the same Agents or CLI chat, and the same terminal, if they still exist on the computer.
 
+A new chat offers a few starting prompts, such as "Review my uncommitted changes". A tap puts one in the box for you to edit or send; nothing is sent until you do.
+
 1. **Pick a chat**: open a chat from the Agents sidebar. New responses appear in real time
 2. **Send a prompt**: type in the input box and send. If something is already being typed in the Mac's input box, the prompt is rejected instead of overwriting it
 3. **Change model/mode, stop**: use the menus at the top of the chat screen and in the input box
